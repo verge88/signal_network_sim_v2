@@ -48,7 +48,6 @@ def variants():
         ("legacy_ms", set(MS_FEATURES), True),
         ("ms_closed", MS_CLOSED, True),
         ("ms_closed_no_rec", MS_CLOSED, False),
-        ("no_cu_source_gate", CU, False),
         ("role_only", REPORT | CU, False),
     ]
     return result
@@ -89,6 +88,11 @@ def run(args):
             attacks.append(dict(rep=args.rep,variant=name,policy=policy,attack=k,
                                 tp=int(hit),total=int(total),recall=pct/100))
         manifests[name] = dict(columns=kept, recurrence=rec, calibration=info, policy=policy)
+    def safe_cut(p,y,budget):
+        cut=select_supervised_threshold(p,y,budget)[0]
+        if (p[y==0]>=cut).mean()>budget:
+            cut=float(np.nextafter(np.max(p),np.inf))
+        return cut
     full_cuts=None
     for name,drop,rec in variants():
         kept = [c for c in cols if c not in drop]
@@ -106,13 +110,26 @@ def run(args):
                 [("validation",pv,av,yv,cv),("stack",ps,ast,ys,cs)],
                 cfg,cfg.recurrence_calibration_budget)
             cuts=info["thresholds"]
+            if any(m["benign_fpr"]>cfg.recurrence_calibration_budget+1e-9 for m in info["per_simulation"].values()):
+                # Conservative fallback for degenerate/tied scores in reduced RFs.
+                assert name!="full", info
+                cut=max(safe_cut(p,y,cfg.compromise_general_fpr_budget) for p,y in ((pv,yv),(ps,ys)))
+                rs=[]
+                for p,r,y in ((pv,av,yv),(ps,ast,ys)):
+                    benign=y==0; base=p>=cut
+                    remaining=max(0,int(np.floor(cfg.recurrence_calibration_budget*benign.sum()))-int((base&benign).sum()))
+                    q=np.sort(r[benign&~base])
+                    rc=float(np.nextafter(q[-remaining],np.inf)) if 0<remaining<len(q) else (1.0000000000000002 if remaining==0 or len(q)==0 else 1e-12)
+                    rs.append(rc)
+                cuts=[cut,max(rs)]
+                info={"thresholds":cuts,"fallback":"conservative_ties","per_simulation":{n:{"benign_fpr":float((combine_cascade_scores(p,r,*cuts)[y==0]>=1).mean())} for n,p,r,y in (("validation",pv,av,yv),("stack",ps,ast,ys))}}
             score=combine_cascade_scores(pe,ae,*cuts)
             if name=="full": full_cuts=cuts
         else:
             # Give the remaining branch the same TOTAL budget, not the smaller
             # branch allocation. Fit only on training, calibrate on both days.
             budget=cfg.recurrence_calibration_budget
-            cuts=[select_supervised_threshold(p,y,budget)[0] for p,y in ((pv,yv),(ps,ys))]
+            cuts=[safe_cut(p,y,budget) for p,y in ((pv,yv),(ps,ys))]
             cut=max(cuts)
             info={"thresholds":[cut], "calibration_fpr_budget":budget,
                   "per_simulation":{n:{"benign_fpr":float((p[y==0]>=cut).mean())}
