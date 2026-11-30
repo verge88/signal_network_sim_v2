@@ -1,0 +1,141 @@
+name: Diameter final cascade hierarchy ablation
+
+on:
+  push:
+    branches: [experiment/diameter-cascade-hierarchy-ablation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: diameter-cascade-ablation-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CPU_PACKAGES: numpy==2.4.6 pandas==3.1.1 scipy==1.17.1 scikit-learn==1.9.1 matplotlib==3.11.2 networkx==3.6.1
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  calibration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: diameter-calibrated-full-experiment
+          path: frozen
+          run-id: 45449352344
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ablation-calibration
+          path: frozen/results_diameter_calibration/calibration_profile.json
+          if-no-files-found: error
+
+  run:
+    needs: calibration
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        repetition: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      REPETITION: ${{ matrix.repetition }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - name: Install the pinned experiment environment
+        run: |
+          python -m pip install $CPU_PACKAGES
+          python -m pip install 'torch==2.15.0+cpu' --index-url https://download.pytorch.org/whl/cpu
+          python -m py_compile diameter/diameter_{training_v1,sim_v1,generate_plots,ten_seed_report}.py
+          python -m unittest discover -s tests -p test_diameter_report_recurrence.py
+          mkdir results data
+          python -m pip freeze > results/versions.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: ablation-calibration
+          path: profile
+      - name: Generate five disjoint simulations
+        env:
+          DIAMETER_CALIBRATION_PROFILE: profile/calibration_profile.json
+        run: |
+          set -euo pipefail
+          base=$((100000 + REPETITION * 10000))
+          pids=()
+          for offset in 0 1 2 3 4; do
+            seed=$((base + offset * 1000))
+            python diameter/diameter_sim_v1.py --seed "$seed" \
+              --out "data/sim-$seed.csv.gz" > "results/sim-$seed.log" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          python - <<'PY'
+          import gzip
+          from hashlib import file_digest
+          import json
+          import os
+          from pathlib import Path
+          run = int(os.environ["REPETITION"])
+          base = 100000 + run * 10000
+          seeds = dict(zip(("train", "validation", "stack", "test_a", "test_b"),
+                           (base + i * 1000 for i in range(5))))
+          digest = {}
+          for role, seed in seeds.items():
+              with gzip.open(f"data/sim-{seed}.csv.gz", "rb") as f:
+                  digest[role] = file_digest(f, "sha256").hexdigest()
+          with open(os.environ["DIAMETER_CALIBRATION_PROFILE"], "rb") as f:
+              profile = file_digest(f, "sha256").hexdigest()
+          metadata = {"run": run, "model_seed": 20000 + run * 1000,
+                      "simulation_seeds": seeds, "dataset_sha256": digest,
+                      "calibration_sha256": profile}
+          print(json.dumps(metadata, indent=2))
+          Path("results/seeds.json").write_text(json.dumps(metadata, indent=2))
+          PY
+          python experiments/diameter_verify_calibrated_dataset.py \
+            --dataset "data/sim-$base.csv.gz" --profile "$DIAMETER_CALIBRATION_PROFILE" \
+            --out results/calibration_verification.json
+      - name: Paired ablation of final two-branch detector
+        run: |
+          python -m py_compile diameter/diameter_cascade_hierarchy_ablation.py
+          python diameter/diameter_cascade_hierarchy_ablation.py run --rep "$REPETITION" --data data --out results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ablation-run-${{ matrix.repetition }}
+          path: |
+            results/metrics.csv
+            results/attacks.csv
+            results/manifest.json
+            results/seeds.json
+            results/calibration_verification.json
+          if-no-files-found: error
+
+  aggregate:
+    needs: run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.18"
+      - run: python -m pip install $CPU_PACKAGES
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ablation-run-*
+          path: runs
+      - name: Generate paired statistics and figures
+        run: python diameter/diameter_cascade_hierarchy_ablation.py aggregate --rep 10 --data runs --out complete
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-cascade-hierarchy-ablation-results
+          path: complete/
+          if-no-files-found: error
