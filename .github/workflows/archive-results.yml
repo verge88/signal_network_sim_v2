@@ -1,0 +1,221 @@
+name: Archive experiment results
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/archive-results.yml']
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: dissertation-results-archive
+  cancel-in-progress: false
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      SHARD: ${{ matrix.shard }}
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - name: Back up available Actions ZIP archives without executing their contents
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, hashlib, json, os, pathlib, shutil, subprocess, tempfile, time, zipfile
+          from collections import defaultdict
+
+          repo = os.environ["REPO"]
+          shard = int(os.environ["SHARD"])
+          deadline = time.monotonic() + 310 * 60
+          root = f"repos/{repo}"
+          errors = []
+          stats = defaultdict(int)
+          def gh(*args, output=None):
+              if output is None:
+                  p = subprocess.run(["gh", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+              else:
+                  with open(output, "wb") as stream:
+                      p = subprocess.run(["gh", *args], stdout=stream, stderr=subprocess.PIPE)
+              if p.returncode:
+                  raise RuntimeError(p.stderr.decode(errors="replace")[-2000:])
+              return p.stdout if output is None else None
+          def api(path):
+              return json.loads(gh("api", path))
+          def pages(path, key):
+              data = json.loads(gh("api", "--paginate", "--slurp", path))
+              return [item for page in data for item in page[key]]
+          def digest(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for block in iter(lambda: f.read(1024*1024), b""):
+                      h.update(block)
+              return h.hexdigest()
+          def release_assets(tag):
+              try:
+                  rel = api(f"{root}/releases/tags/{tag}")
+              except RuntimeError as e:
+                  if "404" in str(e):
+                      return None, {}
+                  raise
+              data = json.loads(gh("api", "--paginate", "--slurp", f"{root}/releases/{rel['id']}/assets?per_page=100"))
+              return rel, {a["name"]: a for page in data for a in page}
+          def ensure_release(run, tag):
+              rel, assets = release_assets(tag)
+              if rel:
+                  return rel, assets
+              note = ("Preserved original Actions output; see per-file JSON manifests. "
+                      f"Run: {run['html_url']} | Commit: {run['head_sha']} | "
+                      f"Conclusion: {run.get('conclusion')}. ZIP files are data, not trusted executables.")
+              gh("release", "create", tag, "--repo", repo, "--target", run["head_sha"],
+                 "--title", f"Experiment archive {run['id']}", "--notes", note, "--latest=false")
+              return release_assets(tag)
+          def verify_remote(asset, path, sha, tmp):
+              if asset["size"] != path.stat().st_size:
+                  raise RuntimeError("uploaded size differs")
+              remote = asset.get("digest")
+              if remote:
+                  if remote != "sha256:"+sha:
+                      raise RuntimeError("uploaded SHA256 differs")
+              else:
+                  check = tmp / "verify-download"
+                  gh("api", "-H", "Accept: application/octet-stream",
+                     f"{root}/releases/assets/{asset['id']}", output=check)
+                  try:
+                      if digest(check) != sha:
+                          raise RuntimeError("downloaded SHA256 differs")
+                  finally:
+                      check.unlink(missing_ok=True)
+          def upload(path, tag, rel, assets, tmp):
+              sha = digest(path)
+              if path.name not in assets:
+                  gh("release", "upload", tag, str(path), "--repo", repo)
+                  _, current = release_assets(tag)
+                  assets.update(current)
+              verify_remote(assets[path.name], path, sha, tmp)
+              return {"name":path.name, "size":path.stat().st_size, "sha256":sha}
+          def preserve(run, tag, assets, obj, kind):
+              aid = obj["id"] if kind == "artifact" else run["id"]
+              stem = f"{kind}-{aid}"
+              manifest = stem + ".json"
+              if manifest in assets:
+                  stats["already_archived"] += 1
+                  return assets
+              endpoint = f"{root}/actions/artifacts/{aid}/zip" if kind=="artifact" else f"{root}/actions/runs/{aid}/logs"
+              with tempfile.TemporaryDirectory() as td:
+                  tmp = pathlib.Path(td)
+                  original = tmp / (stem+".zip")
+                  expected = obj.get("size_in_bytes", 0)
+                  if expected and shutil.disk_usage(tmp).free < expected + 2*1024**3:
+                      raise RuntimeError(f"insufficient temporary disk for {expected} bytes")
+                  gh("api", endpoint, output=original)
+                  if not zipfile.is_zipfile(original):
+                      raise RuntimeError("source is not a ZIP")
+                  checksum = digest(original)
+                  if kind == "artifact" and obj.get("digest") and obj["digest"] != "sha256:"+checksum:
+                      raise RuntimeError("source ZIP checksum differs from Actions digest")
+                  rel, current = ensure_release(run, tag)
+                  assets.update(current)
+                  uploaded = []
+                  # Releases allow files strictly smaller than 2 GiB.
+                  if original.stat().st_size >= 2*1024**3:
+                      with open(original, "rb") as src:
+                          i = 0
+                          while True:
+                              part = tmp / f"{stem}.zip.part-{i:04d}"
+                              with open(part, "wb") as dest:
+                                  remaining = 1024**3
+                                  while remaining:
+                                      chunk = src.read(min(remaining, 8*1024**2))
+                                      if not chunk: break
+                                      dest.write(chunk)
+                                      remaining -= len(chunk)
+                              if not part.stat().st_size:
+                                  part.unlink()
+                                  break
+                              uploaded.append(upload(part, tag, rel, assets, tmp))
+                              part.unlink()
+                              i += 1
+                  else:
+                      uploaded.append(upload(original, tag, rel, assets, tmp))
+                  info = {"repository":repo, "run_id":run["id"], "run_attempt":run.get("run_attempt"),
+                          "workflow":run["name"], "workflow_path":run.get("path"), "head_sha":run["head_sha"],
+                          "head_branch":run.get("head_branch"), "conclusion":run.get("conclusion"),
+                          "run_url":run["html_url"], "run_created_at":run.get("created_at"),
+                          "archive_kind":kind, "original_name":obj.get("name"),
+                          "artifact_id":aid if kind=="artifact" else None,
+                          "source_created_at":obj.get("created_at"), "source_expires_at":obj.get("expires_at"),
+                          "source_digest":obj.get("digest"), "zip_size":original.stat().st_size,
+                          "zip_sha256":checksum, "assets":uploaded,
+                          "archived_at":dt.datetime.now(dt.timezone.utc).isoformat()}
+                  m = tmp / manifest
+                  m.write_text(json.dumps(info, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+                  upload(m, tag, rel, assets, tmp)
+                  stats["archived_"+kind] += 1
+                  print("ARCHIVED", tag, stem, checksum, flush=True)
+              return assets
+
+          artifacts = pages(f"{root}/actions/artifacts?per_page=100", "artifacts")
+          runs = pages(f"{root}/actions/runs?per_page=100", "workflow_runs")
+          by_run = defaultdict(list)
+          for a in artifacts:
+              run_id = (a.get("workflow_run") or {}).get("id")
+              if run_id and run_id % 4 == shard and not a.get("expired"):
+                  by_run[run_id].append(a)
+          eligible = {r["id"]:r for r in runs if r["id"]%4 == shard and
+                      r["status"]=="completed" and r["name"]!="Archive experiment results" and
+                      (r.get("head_repository") or {}).get("full_name")==repo and
+                      r.get("event") not in ("pull_request", "pull_request_target")}
+          # Earliest expiring data first. Logs without artifacts are processed last.
+          queue = sorted((r for r in eligible.values() if r["id"] in by_run),
+                         key=lambda r:min(a.get("expires_at") or "9999" for a in by_run[r["id"]]))
+          print("INVENTORY", len(artifacts), "available run groups", len(queue), "shard", shard)
+          for run in queue:
+              if time.monotonic() > deadline:
+                  stats["time_budget_reached"] += 1
+                  break
+              tag = f"actions-archive-{run['id']}"
+              try:
+                  _, assets = release_assets(tag)
+              except Exception as e:
+                  errors.append(f"{tag}: {e}")
+                  continue
+              for a in sorted(by_run[run["id"]], key=lambda a:a.get("expires_at") or "9999"):
+                  if time.monotonic() > deadline: break
+                  try:
+                      assets = preserve(run, tag, assets, a, "artifact")
+                  except Exception as e:
+                      errors.append(f"{tag} artifact {a['id']}: {e}")
+                      print("ERROR", errors[-1])
+          # Archive logs separately after the irreplaceable experiment data.
+          for run in sorted(eligible.values(), key=lambda r:r["created_at"]):
+              if time.monotonic() > deadline: break
+              tag = f"actions-archive-{run['id']}"
+              try:
+                  _, assets = release_assets(tag)
+                  preserve(run, tag, assets, run, "logs")
+              except Exception as e:
+                  if "404" in str(e) or "410" in str(e):
+                      stats["unavailable_logs"] += 1
+                  else:
+                      errors.append(f"{tag} logs: {e}")
+                      print("ERROR", errors[-1])
+          missing_run = set(by_run)-set(eligible)
+          stats["excluded_or_unfinished_run_groups"] = len(missing_run)
+          print("SUMMARY", json.dumps(dict(stats)), "ERRORS", len(errors))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("## Archive shard "+str(shard)+"\n\n")
+              out.write("\n".join(f"- {k}: {v}" for k,v in sorted(stats.items()))+"\n")
+              out.write("\nErrors: "+str(len(errors))+"\n")
+              for e in errors[:100]: out.write("- "+e.replace("\n"," ")+"\n")
+          if errors:
+              raise SystemExit(1)
+          PY
