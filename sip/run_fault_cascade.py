@@ -58,6 +58,42 @@ def summarize(test, pred, alarm, out, tag):
                     if (m:=test.fault_type.eq(f).to_numpy()).any()})
 
 
+def validation_matched_alarm(model, validation, target_fpr=.01):
+    """Thresholds selected on normal validation observations only.
+
+    For the cascade, the hard availability check is retained. If the
+    availability floor alone exceeds target_fpr, disclose infeasibility.
+    A percentile of scores is selected among non-hard-alert rows using
+    the remaining false-alarm budget. No test threshold is fitted.
+    """
+    normal=validation.loc[validation.incident_class=="normal"]
+    score, hard=alarm_score(model,normal)
+    budget=int(np.floor(target_fpr*len(normal)))-int(hard.sum())
+    values=np.sort(score[~hard])[::-1]
+    threshold=(np.inf if budget<0 else -np.inf if budget>=len(values)
+               else float(values[budget]))
+    actual=float((hard | (score>threshold)).mean())
+    return threshold,actual,budget>=0
+
+
+def alarm_score(model, df):
+    cause=model.cause if isinstance(model,CascadeDetector) else model
+    p=cause.predict_proba(df)
+    normal_idx=list(cause.model.classes_).index("normal")
+    score=1-p[:,normal_idx]
+    hard=np.zeros(len(df),bool)
+    if isinstance(model,CascadeDetector):
+        if model.use_availability:
+            hard=np.logical_or.reduce(model.evidence_flags(df))
+        if model.use_open:
+            # Convert open-set score to a monotonic [0,1] scale relative
+            # to its frozen normal-reference threshold.
+            raw=model.anomaly_score(df)
+            relative=np.clip(raw/max(model.open_threshold,1e-9)*.5,0,1)
+            score=np.maximum(score,relative)
+    return score,hard
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--out",default="sip_fault_cascade_results")
@@ -85,7 +121,10 @@ def main():
              "rows":{k:len(v) for k,v in data.items()}}
     for name,model in models.items():
         joblib.dump(model,out/f"{name}.joblib")
-        results[name]={}
+        threshold, val_fpr, feasible=validation_matched_alarm(model,val)
+        results[name]={"matched_alarm_calibration":dict(
+            threshold=float(threshold) if np.isfinite(threshold) else None,
+            validation_fpr=val_fpr,target_fpr=.01,feasible=bool(feasible))}
         for split in ("transfer","unseen"):
             test=data[split]
             pred=model.predict(test)
@@ -95,6 +134,18 @@ def main():
             else:
                 alarm=model.predict(test,abstain=False)!="normal"
             results[name][split]=summarize(test,pred,alarm,out,f"{name}_{split}")
+            score,hard=alarm_score(model,test)
+            matched=hard | (score>threshold)
+            norm=test.incident_class.eq("normal").to_numpy()
+            results[name][split]["matched_alarm"]={
+                "test_fpr":float(matched[norm].mean()),
+                "anomaly_recall":float(matched[~norm].mean()),
+                "held_out_recall":{f.value:float(matched[m].mean())
+                    for f in ExtraFault
+                    if (m:=test.fault_type.eq(f.value).to_numpy()).any()}}
+            pd.DataFrame({"run_id":test.run_id,"node_id":test.node_id,
+                          "interval":test.interval,"matched_alarm":matched,
+                          "score":score}).to_csv(out/f"{name}_{split}_matched.csv",index=False)
     (out/"metrics.json").write_text(json.dumps(results,indent=2),encoding="utf-8")
     print(json.dumps(results,indent=2))
 

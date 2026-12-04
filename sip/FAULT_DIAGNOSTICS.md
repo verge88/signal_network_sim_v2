@@ -118,3 +118,9 @@ Optional --exclude-fault routing_misconfig removes that family and its mixed
 scenarios from development generation, not merely from training rows.
 Do not interpret the new test as an independent blind test of the fault
 mechanisms that motivated the redesign: only the random seeds are fresh.
+
+The runner also reports a secondary alarm operating point selected at a
+1% normal-validation false-alarm budget for each method. Hard availability
+alarms remain active; infeasible budgets are explicitly marked. Realized
+test FPR can differ across methods under shift, so this is not equal test
+FPR or equal attribution coverage. No test data set thresholds.
