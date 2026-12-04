@@ -22,6 +22,9 @@ class RobustTests(unittest.TestCase):
         sim.run()
         node = sim.to_dataframe().query("node_id == 2")
         self.assertTrue((node.query("5 <= interval < 15").gt_total_messages == 0).all())
+        active = node.query("5 <= interval < 15")
+        self.assertTrue(active.cu_dcr_transit.isna().all())
+        self.assertTrue(active.cu_ack_closure_mismatch.isna().all())
         self.assertTrue((node.query("interval >= 15").gt_total_messages > 0).all())
 
     def test_cu_failure_not_sip_outage(self):
@@ -32,6 +35,9 @@ class RobustTests(unittest.TestCase):
         node = sim.to_dataframe().query("node_id == 2")
         active = node.query("5 <= interval < 15")
         self.assertTrue((active.cu_delivered == 0).all())
+        self.assertTrue(active.integrity_check.isna().all())
+        self.assertTrue(active.cu_ack_closure_mismatch.isna().all())
+        self.assertTrue(active.cu_dcr_transit.notna().any())
         self.assertTrue((active.gt_total_messages > 0).all())
         self.assertTrue((node.query("interval >= 15").cu_delivered == 1).any())
 

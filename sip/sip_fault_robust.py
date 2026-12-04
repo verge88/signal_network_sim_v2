@@ -73,8 +73,25 @@ class RobustCU(FaultControlUnitEngine):
         try:
             if fault and fault.fault_type == ExtraFault.CU_ENDPOINT_FAILURE:
                 self.endpoint_loss = fault.severity
-            return super().poll_slave(master_id, slave_id, true_traffic,
-                                      node, interval_idx)
+            result = super().poll_slave(master_id, slave_id, true_traffic,
+                                        node, interval_idx)
+            # Master transit counters are independent of CU delivery. No
+            # 200 OK observations means no denominator, NOT perfect closure.
+            n200 = float(true_traffic.get("n_200_transit", 0))
+            nack = float(true_traffic.get("n_ack_transit", 0))
+            result["cu_dcr_transit"] = nack / n200 if n200 > 0 else np.nan
+            fresh = bool(result["cu_delivered"])
+            verified = fresh and bool(result["integrity_check"])
+            if not fresh:
+                result["integrity_check"] = np.nan
+            if not verified or n200 <= 0:
+                result["cu_txn_state_consistency_error"] = np.nan
+                result["cu_ack_closure_mismatch"] = np.nan
+            else:
+                result["cu_ack_closure_mismatch"] = max(
+                    0.0, result["reported_dialog_completion_ratio"] -
+                    result["cu_dcr_transit"])
+            return result
         finally:
             self.endpoint_loss = 0.0
             if snapshot_fault:
@@ -102,6 +119,24 @@ class RobustSimulator(FaultAwareSimulator):
             link.propagation_delay_ms *= float(rng.uniform(.75, 1.5))
         self.traffic_gen = RobustTraffic(self.topology, config, self.active_faults, offset)
         self.cu_engine = RobustCU(self.topology, config, self.active_faults)
+
+
+    def _compute_temporal(self, node_id):
+        result = super()._compute_temporal(node_id)
+        history = self.node_temporal_history[node_id]
+        if len(history) >= 5:
+            # Missing reports and absent transaction denominators must not
+            # count as successful integrity checks or zero mismatch.
+            for src, dst, invert in (
+                ("integrity_check", "integrity_fail_rate", True),
+                ("cu_txn_state_consistency_error",
+                 "mean_txn_state_consistency_error", False),
+            ):
+                values = np.asarray([h[src] for h in history], dtype=float)
+                valid = values[np.isfinite(values)]
+                mean = float(valid.mean()) if valid.size else np.nan
+                result[dst] = 1 - mean if invert else mean
+        return result
 
 
 def generate_robust(seed, regime="development", intervals=520):

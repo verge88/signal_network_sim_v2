@@ -82,3 +82,11 @@ decision delay, rejection and misattribution of held-out faults. Incident
 delay is conditional on successful detection; missed cases remain in
 the incident recall denominator. This is a new synthetic benchmark, not
 external validation. It does not model DNS or actual NTP/PTP failures.
+
+Evidence validity correction: the robust CU engine now distinguishes missing
+or unverified CU reports and empty transit denominators from observed zero
+mismatch. I1/I2 become missing when unavailable, independent transit closure
+remains observable when the CU endpoint fails, and temporal integrity means
+exclude missing observations. The classifier's HGB features retain missing
+values; the inherited TICD component uses its existing normal-reference
+imputation/zero fallback, not proof of integrity.
