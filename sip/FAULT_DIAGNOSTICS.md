@@ -124,3 +124,22 @@ The runner also reports a secondary alarm operating point selected at a
 alarms remain active; infeasible budgets are explicitly marked. Realized
 test FPR can differ across methods under shift, so this is not equal test
 FPR or equal attribution coverage. No test data set thresholds.
+
+## Fourth-stage diagnosis and leave-one-family-out
+
+Run 47400313239 demonstrated 171/181 alarms on previously held-out fault
+windows versus 51/181 for TICD-HGB, but zero correct causal diagnoses.
+The next version retains an independent alarm and adds operational
+symptom codes: CU path unavailable while SIP transit remains observable,
+SIP traffic silence, stale collector window, or evidence gap. These are
+not proof of benign origin. Causal history uses the current and previous
+two polls without crossing missing intervals or node/run boundaries.
+The same new evidence is given to HGB and TICD-HGB, so the comparison
+does not conflate algorithmic advantage with access to extra sensors.
+The full known-family benchmark trains on all eight faults. Separate
+leave-one-family-out folds remove each fault and its mixed scenarios
+from training and validation generation and test it on fresh run seeds
+3301–3304. They share the same test cohort; folds are not independent
+replications. Thresholds are calibrated on validation only. The previous
+benchmark is preserved. The availability threshold and trusted collector
+assumption still require external validation. No real SIP trace is used.

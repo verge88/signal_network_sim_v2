@@ -199,10 +199,10 @@ def generate_robust(seed, regime="development", intervals=520,
     transfer: same known families, changed load, link capacity, and topology.
     unseen: transfer plus fault families excluded from fit and calibration.
     """
-    if regime not in ("development", "transfer", "unseen"):
+    if regime not in ("development", "development_all", "transfer", "unseen"):
         raise ValueError(regime)
     rng = np.random.default_rng(seed + 81000)
-    shift = regime != "development"
+    shift = regime in ("transfer", "unseen")
     cfg = SimulationConfig(seed=seed, duration_hours=np.nextafter(intervals * 20 / 3600, np.inf),
                            n_proxy=4 if shift else 3,
                            n_registrar=3 if shift else 2,
@@ -216,13 +216,13 @@ def generate_robust(seed, regime="development", intervals=520,
     proxies = [n.node_id for n in topo.nodes.values() if n.node_type == NodeType.PROXY]
     kinds = [("attack", k) for k in AttackType if k != AttackType.NONE]
     kinds += [("fault", k) for k in FaultType]
-    if regime == "unseen":
+    if regime in ("unseen", "development_all"):
         kinds += [("fault", k) for k in ExtraFault]
     kinds += [("mixed", k) for k in (FaultType.LINK_DEGRADATION,
               FaultType.AUTH_BACKEND, FaultType.ROUTING_MISCONFIG,
               FaultType.SERVICE_OVERLOAD)]
     kinds += [("normal", k) for k in NormalEventType if k != NormalEventType.NONE]
-    if exclude_fault is not None and regime == "development":
+    if exclude_fault is not None and regime in ("development", "development_all"):
         kinds = [(c, k) for c, k in kinds if not (
             c in ("fault", "mixed") and k.value == exclude_fault)]
     rng.shuffle(kinds)
