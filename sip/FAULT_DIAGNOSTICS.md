@@ -58,3 +58,27 @@ evidence but are not proof of malicious intent. A hard outage, DNS failure,
 clock skew, and monitoring sensor failure require further modeling.
 Before operational or dissertation claims, validate on independent SIP
 traces/testbeds and quantify generalization to unknown fault families.
+
+## Second-stage robustness experiment
+
+The initial result (workflow run 47366601636) showed selective macro-F1
+0.99495 for HGB and 0.99496 for TICD-HGB; both classified 172 of 179
+fault rows correctly. No substantial hybrid advantage was established.
+
+The separate robustness scripts retain this baseline unchanged. They
+vary time of day, assignment of slave nodes to two actual master zones,
+node counts, link capacity and noise. Transit observation follows the
+assigned master. Incident duration, intensity, node multiplicity and
+mixed combinations vary. Three additional mechanisms (service outage,
+CU endpoint failure, stale counter snapshot) are held out entirely from
+training and validation. These are aggregate abstractions; a service
+outage here stops local transaction generation, not all network traffic,
+and a CU failure is independent of the SIP application. The stale snapshot
+is local telemetry lag, not a modeled clock synchronization protocol.
+
+Run from sip: python -m unittest -v test_fault_robust; python run_fault_robustness.py
+The experiment measures per-class row and incident recall, first correct
+decision delay, rejection and misattribution of held-out faults. Incident
+delay is conditional on successful detection; missed cases remain in
+the incident recall denominator. This is a new synthetic benchmark, not
+external validation. It does not model DNS or actual NTP/PTP failures.
