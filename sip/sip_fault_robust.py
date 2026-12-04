@@ -98,9 +98,60 @@ class RobustCU(FaultControlUnitEngine):
                 del self._honest_report
 
 
+class EvidenceCU(RobustCU):
+    """Separate SBC-side sampling and CU-window provenance.
+
+    A sampled message count is a noisy simulated physical observation, not
+    the exact simulator count exported as a feature. Independent collection
+    and known sampling probability are explicit assumptions of this model.
+    Window provenance comes from a local collector outside the modeled SIP
+    application; it is not evidence that malicious intent is absent.
+    """
+    SAMPLE_FRACTION = .20
+
+    def __init__(self, topology, config, active):
+        super().__init__(topology, config, active)
+        self.sensor_rng = np.random.default_rng(config.seed + 64000)
+        self.window_history = {}
+
+    def poll_slave(self, master_id, slave_id, true_traffic, node, interval_idx):
+        history = self.window_history.setdefault(slave_id, [])
+        history.append(interval_idx)
+        if len(history) > 5:
+            del history[:-5]
+        fault = self.active.get(slave_id)
+        # Match the actual snapshot used by RobustCU. In the threat model
+        # the separate collector is trusted, not the application report.
+        snapshot_lag = bool(fault and fault.fault_type ==
+                            ExtraFault.COUNTER_SNAPSHOT_FAILURE and
+                            not node.is_compromised)
+        source_window = history[0] if snapshot_lag else history[-1]
+        result = super().poll_slave(master_id, slave_id, true_traffic,
+                                    node, interval_idx)
+        fresh = bool(result["cu_delivered"]) and bool(result["integrity_check"])
+        path = self.topo.get_path(slave_id, master_id)
+        survival = 1 - self.topo.path_loss(path)
+        # Known sampling rate; path loss is applied to generation, never
+        # supplied to inference as an oracle feature.
+        total = max(0, int(true_traffic["total_messages"]))
+        seen = int(self.sensor_rng.binomial(total,
+                   np.clip(self.SAMPLE_FRACTION * survival, 0, 1)))
+        sensor_ok = self.sensor_rng.random() >= .005
+        result["ev_transit_sample"] = float(seen) if sensor_ok else np.nan
+        result["ev_window_age"] = float(interval_idx - source_window) if fresh else np.nan
+        result["ev_transit_estimate"] = (
+            seen / self.SAMPLE_FRACTION if sensor_ok else np.nan)
+        result["ev_sensor_available"] = int(sensor_ok)
+        result["ev_volume_residual"] = (
+            abs(result["reported_total_messages"] - seen / self.SAMPLE_FRACTION) /
+            max(20., result["reported_total_messages"], seen / self.SAMPLE_FRACTION)
+            if fresh and sensor_ok else np.nan)
+        return result
+
+
 class RobustSimulator(FaultAwareSimulator):
     def __init__(self, config, attacks, events, faults, offset=0,
-                 capacity_scale=1., assign_seed=None):
+                 capacity_scale=1., assign_seed=None, evidence=False):
         super().__init__(config, attacks, events, faults)
         rng = np.random.default_rng(config.seed + 92000 if assign_seed is None else assign_seed)
         masters = list(config.master_node_ids)
@@ -118,7 +169,8 @@ class RobustSimulator(FaultAwareSimulator):
             link.base_loss_prob *= float(rng.uniform(.5, 5))
             link.propagation_delay_ms *= float(rng.uniform(.75, 1.5))
         self.traffic_gen = RobustTraffic(self.topology, config, self.active_faults, offset)
-        self.cu_engine = RobustCU(self.topology, config, self.active_faults)
+        self.cu_engine = (EvidenceCU if evidence else RobustCU)(
+            self.topology, config, self.active_faults)
 
 
     def _compute_temporal(self, node_id):
@@ -139,7 +191,8 @@ class RobustSimulator(FaultAwareSimulator):
         return result
 
 
-def generate_robust(seed, regime="development", intervals=520):
+def generate_robust(seed, regime="development", intervals=520,
+                    evidence=False, exclude_fault=None):
     """Known families plus held-out fault mechanisms, and benign stress.
 
     development: known fault families only, varied day-time and topology.
@@ -169,6 +222,9 @@ def generate_robust(seed, regime="development", intervals=520):
               FaultType.AUTH_BACKEND, FaultType.ROUTING_MISCONFIG,
               FaultType.SERVICE_OVERLOAD)]
     kinds += [("normal", k) for k in NormalEventType if k != NormalEventType.NONE]
+    if exclude_fault is not None and regime == "development":
+        kinds = [(c, k) for c, k in kinds if not (
+            c in ("fault", "mixed") and k.value == exclude_fault)]
     rng.shuffle(kinds)
     slot = (intervals - 40) // len(kinds)
     if slot < 14:
@@ -203,7 +259,7 @@ def generate_robust(seed, regime="development", intervals=520):
                                          intensity=float(rng.uniform(1, 10))))
     offset = int(rng.integers(0, 4320))
     sim = RobustSimulator(cfg, attacks, events, faults, offset=offset,
-                          capacity_scale=.22 if shift else .8)
+                          capacity_scale=.22 if shift else .8, evidence=evidence)
     sim.run()
     df = add_zone_deviation_features(sim.to_dataframe())
     df["regime"] = regime

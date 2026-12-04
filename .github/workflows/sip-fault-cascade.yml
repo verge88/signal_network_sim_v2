@@ -1,0 +1,38 @@
+name: SIP open-set cascade diagnostics
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'sip/sip_fault_cascade.py'
+      - 'sip/sip_fault_robust.py'
+      - 'sip/run_fault_cascade.py'
+      - 'sip/test_fault_cascade.py'
+      - '.github/workflows/sip-fault-cascade.yml'
+permissions:
+  contents: read
+jobs:
+  cascade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 pandas==2.2.3 networkx==3.4.2 scikit-learn==1.6.1 joblib==1.4.2
+      - name: Test cascade and evidence
+        working-directory: sip
+        run: python -m unittest -v test_fault_cascade
+      - name: Fresh-seed comparison and ablations
+        working-directory: sip
+        run: python run_fault_cascade.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sip-fault-cascade
+          path: sip/sip_fault_cascade_results/
+          if-no-files-found: warn

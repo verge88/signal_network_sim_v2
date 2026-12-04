@@ -90,3 +90,31 @@ remains observable when the CU endpoint fails, and temporal integrity means
 exclude missing observations. The classifier's HGB features retain missing
 values; the inherited TICD component uses its existing normal-reference
 imputation/zero fallback, not proof of integrity.
+
+## Open-set cascade (third stage)
+
+The previous robustness experiment (47395222958) missed 116 of 167
+observations of three held-out fault families as normal; 47 were rejected
+and four misattributed to attacks. The cascade distinguishes an anomaly
+alarm from causal attribution. It combines independent sampled transit
+volume, collector window age and CU gaps, a normal-only Isolation Forest
+with validation-only threshold, and the original TICD-HGB attribution.
+Availability flags produce an alarm, not proof of a fault; an attack/mixed
+diagnosis is rejected when local evidence is unavailable. The open-set
+score never reads labels during inference. Unknown is not counted as an
+exact fault diagnosis. New observation channels assume a trusted collector,
+known sampling fraction and independent sensor failures; these are synthetic
+assumptions, not implemented in a real SBC. Snapshot age is provenance from
+the modeled collector, not an attacker-resistant clock protocol.
+
+The new workflow uses fresh seeds 2101–2404, compares HGB/TICD-HGB and
+ablates the new evidence, open-set detector and availability stage.
+Binary alarm FPR includes open-set/availability alarms, even if attribution
+is unknown. Attribution coverage and normal rejection are separately
+reported. A threshold of two intervals for CU gaps and window age is a
+design assumption; the open-set threshold is the normal validation 99.5th
+percentile. The experiment does not yet match all models at equal coverage.
+Optional --exclude-fault routing_misconfig removes that family and its mixed
+scenarios from development generation, not merely from training rows.
+Do not interpret the new test as an independent blind test of the fault
+mechanisms that motivated the redesign: only the random seeds are fresh.
