@@ -1,0 +1,96 @@
+name: Diameter technical fault diagnosis pilot
+on:
+  push:
+    branches: [improve/diameter-fault-diagnosis]
+    paths:
+      - 'diameter/diameter_fault_diagnosis.py'
+      - 'diameter/diameter_fault_plots.py'
+      - 'tests/test_diameter_fault_diagnosis.py'
+      - '.github/workflows/diameter-fault-diagnosis.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: diameter-fault-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  OMP_NUM_THREADS: "2"
+  OPENBLAS_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1 networkx==3.4.2 joblib
+      - run: python -m py_compile diameter/diameter_fault_diagnosis.py diameter/diameter_fault_plots.py
+      - run: python -m unittest discover -s tests -p test_diameter_fault_diagnosis.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: ten-seed-calibration
+          path: archived
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 45599697858
+      - run: |
+          set -euo pipefail
+          mapfile -t profiles < <(find archived -name calibration_profile.json -type f)
+          test "${#profiles[@]}" -eq 1
+          mkdir -p calibration
+          cp "${profiles[0]}" calibration/calibration_profile.json
+          sha256sum calibration/calibration_profile.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-calibration
+          path: calibration/
+          retention-days: 90
+  experiment:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1 networkx==3.4.2 joblib
+      - uses: actions/download-artifact@v4
+        with:
+          name: diameter-fault-calibration
+          path: calibration
+      - run: python -u diameter/diameter_fault_diagnosis.py --run ${{ matrix.run }} --calibration calibration/calibration_profile.json --out results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-${{ matrix.run }}
+          path: results/
+          retention-days: 30
+  aggregate:
+    needs: experiment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 matplotlib==3.10.8 openpyxl==3.1.5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: diameter-fault-[1-5]
+          path: results
+      - run: python -u diameter/diameter_fault_plots.py --root results --out summary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-diagnosis-summary
+          path: summary/
+          retention-days: 90
