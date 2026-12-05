@@ -192,7 +192,7 @@ class RobustSimulator(FaultAwareSimulator):
 
 
 def generate_robust(seed, regime="development", intervals=520,
-                    evidence=False, exclude_fault=None):
+                    evidence=False, exclude_fault=None, mixed_pairs=None):
     """Known families plus held-out fault mechanisms, and benign stress.
 
     development: known fault families only, varied day-time and topology.
@@ -218,25 +218,39 @@ def generate_robust(seed, regime="development", intervals=520,
     kinds += [("fault", k) for k in FaultType]
     if regime in ("unseen", "development_all"):
         kinds += [("fault", k) for k in ExtraFault]
-    kinds += [("mixed", k) for k in (FaultType.LINK_DEGRADATION,
-              FaultType.AUTH_BACKEND, FaultType.ROUTING_MISCONFIG,
-              FaultType.SERVICE_OVERLOAD)]
+    if mixed_pairs is None:
+        kinds += [("mixed", k) for k in (FaultType.LINK_DEGRADATION,
+                  FaultType.AUTH_BACKEND, FaultType.ROUTING_MISCONFIG,
+                  FaultType.SERVICE_OVERLOAD)]
+    else:
+        kinds += [("mixed_pair", pair) for pair in mixed_pairs]
     kinds += [("normal", k) for k in NormalEventType if k != NormalEventType.NONE]
     if exclude_fault is not None and regime in ("development", "development_all"):
         kinds = [(c, k) for c, k in kinds if not (
-            c in ("fault", "mixed") and k.value == exclude_fault)]
+            c in ("fault", "mixed", "mixed_pair") and
+            (k[1].value if c == "mixed_pair" else k.value) == exclude_fault)]
     rng.shuffle(kinds)
     slot = (intervals - 40) // len(kinds)
     if slot < 14:
         raise ValueError("Too few intervals for independent incident slots")
     attacks, events, faults = [], [], []
     for i, (category, kind) in enumerate(kinds):
+        explicit_attack = None
+        if category == "mixed_pair":
+            explicit_attack, kind = kind
+            category = "mixed"
         start = 20 + i * slot + int(rng.integers(0, 4))
         end = start + int(rng.integers(5, min(18, slot - 4)))
         pool = (registrars if kind in (AttackType.REGISTER_HIJACK,
                 AttackType.REGISTER_BRUTEFORCE, FaultType.AUTH_BACKEND)
                 else proxies if kind in (AttackType.PROXY_COMPROMISE,
                 FaultType.ROUTING_MISCONFIG) else all_nodes)
+        if explicit_attack in (AttackType.REGISTER_HIJACK, AttackType.REGISTER_BRUTEFORCE):
+            pool = [n for n in pool if n in registrars]
+        elif explicit_attack == AttackType.PROXY_COMPROMISE:
+            pool = [n for n in pool if n in proxies]
+        if not pool:
+            raise ValueError("Incompatible attack and fault node roles")
         # Some incidents affect two related or unrelated nodes.
         n = min(len(pool), 2 if rng.random() < .35 else 1)
         nodes = [int(x) for x in rng.choice(pool, size=n, replace=False)]
@@ -244,13 +258,19 @@ def generate_robust(seed, regime="development", intervals=520,
         if category in ("fault", "mixed"):
             faults.append(FaultScenario(kind, tuple(nodes), start, end, severity))
         if category in ("attack", "mixed"):
-            at = kind if category == "attack" else {
+            at = explicit_attack if explicit_attack is not None else kind if category == "attack" else {
                 FaultType.LINK_DEGRADATION: AttackType.SIGNALING_DOS,
                 FaultType.AUTH_BACKEND: AttackType.REGISTER_BRUTEFORCE,
                 FaultType.ROUTING_MISCONFIG: AttackType.PROXY_COMPROMISE,
                 FaultType.SERVICE_OVERLOAD: AttackType.SPIT,
             }[kind]
-            attacks.append(AttackScenario(at, nodes, start, end,
+            # In the expanded benchmark, shift onset/recovery independently
+            # while retaining at least one overlapping control interval.
+            attack_start, attack_end = start, end
+            if explicit_attack is not None:
+                attack_start = start + int(rng.integers(-2, 3))
+                attack_end = max(attack_start + 1, end + int(rng.integers(-2, 3)))
+            attacks.append(AttackScenario(at, nodes, attack_start, attack_end,
                 intensity=float(rng.uniform(1, 10)),
                 sophistication=list(AttackerSophistication)[int(rng.integers(3))],
                 covert_redirect_fraction=float(rng.uniform(.04, .25))))

@@ -167,3 +167,30 @@ ablations. Distinguish exact cause, partial head recognition, and alarm recall.
 Mixed scenarios remain the previous limited four combinations; the study
 does not establish generalization to arbitrary simultaneous failures and
 attacks or real SIP implementations.
+
+## Sixth-stage selective security attribution and novel mixed pairs
+
+Run 47504257461 found 182/196 correctly classified mixed windows, but
+100% false security positives on excluded service outage and 94.59% on
+excluded authentication failure. The no-Isolation-Forest variant had
+97.63% alarm recall at 0.968% normal alarm rate on the all-family cohort.
+The new guard defaults to no Isolation Forest, learns positive-security
+and competing fault-only nearest-neighbor support from incident training
+windows, uses relative transaction and evidence features (no scenario IDs),
+and calibrates the support contrast and distance cap on validation only.
+It prefers <=5% worst-family false security positives and >=80% retention
+of initially correct positive attack-head decisions when feasible. The
+guard defers unsupported positive security decisions to unresolved; it
+does not assert a benign cause, negate the security head, hide the alarm,
+or change the fault head. Observed transit silence always defers a positive
+security decision, including potentially real attacks during service outage.
+This is conservative and may reduce mixed recall; a nearest-neighbor score
+is not an independent security attestation. Scores can overlap for truly
+indistinguishable attacks and faults. The new benchmark has eight training
+and eight disjoint test mixed pairs, staggered onset/recovery, fresh seeds
+5101–5304, eight excluded fault-family folds, same-observation baselines,
+and guard/no-TICD/no-open comparisons. All pure families remain represented
+except the excluded one. Full outage can mask injected attack activity;
+the mixed label describes injected causes, not necessarily observable
+evidence. The previous generator's defaults are unchanged. No real SIP
+validation or statistical superiority claim is made.
