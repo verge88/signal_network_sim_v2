@@ -1,0 +1,59 @@
+name: SIP evidence diagnosis and leave-one-family-out
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'sip/sip_fault_diagnosis.py'
+      - 'sip/run_fault_diagnosis.py'
+      - 'sip/test_fault_diagnosis.py'
+      - '.github/workflows/sip-fault-diagnosis.yml'
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 pandas==2.2.3 networkx==3.4.2 scikit-learn==1.6.1 joblib==1.4.2
+      - working-directory: sip
+        run: python -m unittest -v test_fault_diagnosis
+  experiment:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        family: [all, link_degradation, service_overload, auth_backend, service_recovery, routing_misconfig, service_outage, cu_endpoint_failure, counter_snapshot_failure]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 pandas==2.2.3 networkx==3.4.2 scikit-learn==1.6.1 joblib==1.4.2
+      - name: Run known or held-out fault experiment
+        working-directory: sip
+        run: |
+          if [ "$FAMILY" = all ]; then
+            python run_fault_diagnosis.py
+          else
+            python run_fault_diagnosis.py --exclude "$FAMILY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sip-diagnosis-${{ matrix.family }}
+          path: sip/sip_fault_diagnosis_results/
+          if-no-files-found: warn
