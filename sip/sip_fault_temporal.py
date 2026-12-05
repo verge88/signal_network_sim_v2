@@ -8,6 +8,7 @@ from sip_fault_detector import CLASSES
 from sip_fault_diagnosis import EvidenceAttributor, add_causal_history
 from sip_fault_guard import GuardedMultiLabel, SUPPORT_FEATURES
 from sip_fault_multilabel import MultiLabelDetector, combine_states
+from sip_fault_calibration import select_guard
 
 TEMPORAL_SOURCE = (
     "obs_ratio_register", "obs_ratio_resp_401_407", "obs_ratio_resp_5xx",
@@ -76,42 +77,16 @@ class TemporalGuard(GuardedMultiLabel):
     def calibrate(self,validation,target_fpr=.01,max_fault_security_rate=.05):
         # Skip the legacy guard calibration; calibrate heads and alarms first.
         MultiLabelDetector.calibrate(self,validation,target_fpr,max_fault_security_rate)
-        d=MultiLabelDetector.predict_details(self,validation)
+        d,states,alarm=self._guard_inputs(validation)
         r,dist,silence=self.support(validation)
-        pos=d["attack_state"]==1
-        score=d["attack_score"]
         y=validation.incident_class.to_numpy()
-        true=np.isin(y,["attack","mixed"])
-        pure=y=="fault"
-        family=validation.fault_type.to_numpy()
-        groups=[pure&(family==f) for f in sorted(set(family[pure]))]
-        # Validation mixed combinations are distinct from training combinations.
-        # Retention is evaluated separately for pure attacks and mixed windows,
-        # preventing the abundant/easier pure attacks from hiding mixed losses.
-        ref=dist[true&pos&~silence]
-        caps=([float(np.quantile(ref,q)) for q in (.90,.95,.99,1.)]
-              if len(ref) else [0.])+[np.inf]
-        best=None
-        for ratio in (0.,.35,.45,.5,.55,.65,.75,.9,1.01):
-            for cap in caps:
-                for strong in (.95,.99,.999,1.01):
-                    policy=(ratio,cap,strong)
-                    keep=pos&~self._unsupported(r,dist,silence,score,policy)
-                    worst=max((float(keep[m].mean()) for m in groups),default=0.)
-                    ret=[float(keep[y==c].sum()/max(1,(pos&(y==c)).sum()))
-                         for c in ("attack","mixed")]
-                    feasible=worst<=max_fault_security_rate and min(ret)>=.8
-                    key=(feasible,worst<=max_fault_security_rate,
-                         min(ret) if worst<=max_fault_security_rate else -worst,
-                         float(np.mean(ret)),-worst)
-                    if best is None or key>best[0]:
-                        best=(key,policy,worst,ret)
-        key,self.policy,worst,ret=best
-        ratio,cap,strong=self.policy
-        self.guard_validation=dict(feasible=bool(key[0]),worst_fault_family_rate=worst,
-             attack_positive_retention=ret[0],mixed_positive_retention=ret[1],
-             threshold=ratio,distance_cap=cap if np.isfinite(cap) else None,
-             strong_score=strong)
+        ref=dist[np.isin(y,["attack","mixed"])&(states[:,0]==1)&~silence]
+        caps=([float(np.quantile(ref,q)) for q in (.90,.95,.99,1.)] if len(ref) else [])+[np.inf]
+        policies=[(r,c,s) for r in (0.,.35,.45,.5,.55,.65,.75,.9)
+                  for c in caps for s in (.95,.99,.999,1.01)]
+        self.policy,self.guard_validation=select_guard(
+            y,states,alarm,validation.fault_type.to_numpy(),r,dist,silence,d["attack_score"],
+            policies,self._unsupported,max_fault_security_rate)
         return self
 
     def predict_details(self,df):

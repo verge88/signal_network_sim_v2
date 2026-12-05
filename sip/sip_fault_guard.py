@@ -9,6 +9,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import RobustScaler
 from sip_fault_multilabel import MultiLabelDetector, combine_states
+from sip_fault_calibration import select_guard
 
 # Deliberately omit absolute traffic counts, topology IDs and scenario
 # metadata. Relative SIP transaction behavior and independent CU evidence
@@ -68,37 +69,16 @@ class GuardedMultiLabel(MultiLabelDetector):
 
     def calibrate(self,validation,target_fpr=.01,max_fault_security_rate=.05):
         super().calibrate(validation,target_fpr,max_fault_security_rate)
-        d=super().predict_details(validation)
+        d,states,alarm=self._guard_inputs(validation)
         r,dist,silence=self.support(validation)
-        positive=d["attack_state"]==1
-        true=validation.is_attack.to_numpy()==1
-        pure=validation.incident_class.eq("fault").to_numpy()
-        family=validation.fault_type.to_numpy()
-        masks=[pure&(family==f) for f in sorted(set(family[pure]))]
-        # Fixed grid of support contrast and positive-distance quantiles.
-        # Optimize worst-family false security rather than pooled rate.
-        # Prefer feasible 5% per-family rates and >=80% retention of
-        # originally positive true-security decisions; disclose failure.
-        ref=dist[true&positive&~silence]
-        distances=[float(np.quantile(ref,q)) for q in (.90,.95,.99,1.)] if len(ref) else [0.]
-        distances.append(np.inf)
-        best=None
-        for threshold in (0.,.35,.45,.5,.55,.65,.75,.9,1.01):
-            for cap in distances:
-                keep=positive&~silence&(r>=threshold)&(dist<=cap)
-                worst=max((float(keep[m].mean()) for m in masks),default=0.)
-                retention=float(keep[true].sum()/max(1,(positive&true).sum()))
-                feasible=worst<=max_fault_security_rate and retention>=.8
-                # If constraints conflict, prefer safety over asserted intent.
-                key=(feasible,worst<=max_fault_security_rate,
-                     retention if worst<=max_fault_security_rate else -worst,
-                     -worst,retention)
-                if best is None or key>best[0]:
-                    best=(key,threshold,cap,worst,retention)
-        key,self.support_threshold,self.distance_threshold,worst,retention=best
-        self.guard_validation=dict(feasible=bool(key[0]),worst_fault_family_rate=worst,
-             attack_positive_retention=retention,threshold=self.support_threshold,
-             distance_cap=self.distance_threshold if np.isfinite(self.distance_threshold) else None)
+        y=validation.incident_class.to_numpy()
+        ref=dist[np.isin(y,["attack","mixed"])&(states[:,0]==1)&~silence]
+        caps=([float(np.quantile(ref,q)) for q in (.90,.95,.99,1.)] if len(ref) else [])+[np.inf]
+        policies=[(r,c,1.01) for r in (0.,.35,.45,.5,.55,.65,.75,.9) for c in caps]
+        policy,self.guard_validation=select_guard(
+            y,states,alarm,validation.fault_type.to_numpy(),r,dist,silence,d["attack_score"],
+            policies,lambda r,d,s,p,v:s|(r<v[0])|(d>v[1]),max_fault_security_rate)
+        self.support_threshold,self.distance_threshold,_=policy
         return self
 
     def predict_details(self,df):

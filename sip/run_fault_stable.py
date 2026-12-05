@@ -94,8 +94,11 @@ def main():
             d={}
         if isinstance(model,GuardedMultiLabel):
             calibration["guard"]=model.guard_validation
+        if isinstance(model,MultiLabelDetector):
+            calibration["heads"]=model.head_calibration
         if isinstance(model,StableDetector):
             calibration["stable_alarm"]=model.stable_calibration
+            calibration["final"]=model.final_calibration
         report=summarize(test,pred,alarm,out,name)
         if "gate_deferred" in d:
             report["gate_deferral"]={c:float(d["gate_deferred"][y==c].mean()) for c in CLASSES}

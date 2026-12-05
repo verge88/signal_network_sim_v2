@@ -247,3 +247,28 @@ head-max vs independent binary detection, no guard and no TICD.
 Keep previous implementations intact. The binary gate may reduce
 cause recall, so report both alarm and diagnosis metrics and deferral.
 No external SIP testbed evidence is available.
+
+## Calibration defect correction
+
+Run 47514933822 exposed a degenerate choice in the link-degradation
+exclusion: threshold .95 plus margin .05 yielded no positive security
+decisions and exact attack/mixed recall zero in both stable variants.
+The shared calibration now excludes unreachable positive boundaries,
+requires minimum validation exact recall .50 for every class and .70
+for each positive head in the relevant pure and mixed subsets, and
+checks the 5% fault-only positive security target jointly. The guard
+additionally requires .80 retention separately in pure attacks and
+mixed windows and a 5% worst-family false-security target. If jointly
+infeasible, recall-feasible solutions take priority over the security
+target (smallest violation); otherwise maximize minimum relative recall
+and explicitly record infeasibility. No claim that these targets can
+always be met. Stable calibrates its independent anomaly gate before
+head and guard selection, using actual gated decisions in validation.
+Zero positive denominators are reported as failed retention.
+Unit tests cover conflict, separability, impossible scores, all-defer,
+zero denominators and gate semantics. An explicit regression reproduces
+the previous excluded-family train and validation seeds for both TICD
+variants. The nine-series rerun uses the unchanged seeds/capacities;
+it is a development regression, not an independent confirmatory test.
+Past commits preserve the original results. No test labels used for
+threshold selection.

@@ -11,6 +11,7 @@ from sklearn.utils.class_weight import compute_sample_weight
 from sip_fault_detector import CLASSES, CONSENSUS
 from sip_fault_diagnosis import EvidenceAttributor
 from sip_fault_cascade import OPEN_FEATURES
+from sip_fault_calibration import select_heads,apply_gate
 
 
 def combine_states(attack, fault, alarm):
@@ -137,35 +138,22 @@ class MultiLabelDetector:
         alarm = hard | (score>self.alarm_threshold)
         self.validation_alarm_fpr = float(alarm[norm].mean())
         self.alarm_budget_feasible = bool(budget>=0)
-        best = None
-        # Encode labels to compute macro F1 from counts, avoiding repeated
-        # string-based sklearn calls on the full validation dataset.
-        yidx = np.array([CLASSES.index(c) for c in y])
-        support = np.bincount(yidx,minlength=4)
-        for a in (.2,.35,.5,.65,.8,.9,.95):
-            for f in (.2,.35,.5,.65,.8,.9,.95):
-                for margin in (0.,.025,.05):
-                    states = self._states(p,[a,f],margin)
-                    pred = combine_states(states[:,0],states[:,1],alarm)
-                    idx = np.full(len(y),4,dtype=int)
-                    for i,c in enumerate(CLASSES):
-                        idx[pred==c]=i
-                    tp = np.bincount(yidx[idx==yidx],minlength=4)
-                    counts = np.bincount(idx,minlength=5)[:4]
-                    macro = float(np.mean(2*tp/np.maximum(support+counts,1)))
-                    false_security = float((states[y=="fault",0]==1).mean())
-                    feasible = false_security<=max_fault_security_rate
-                    coverage = float((idx!=4).mean())
-                    key = (feasible,macro if feasible else -false_security,
-                           macro,coverage)
-                    if best is None or key>best[0]:
-                        best=(key,a,f,margin,false_security,coverage)
-        _,a,f,self.margin,rate,coverage=best
-        self.thresholds=np.array([a,f])
-        self.validation_security_constraint_feasible=bool(best[0][0])
-        self.validation_fault_security_rate=rate
-        self.validation_coverage=coverage
+        final_alarm,gated=self._calibration_alarm(validation,alarm)
+        self.thresholds,self.margin,self.head_calibration=select_heads(
+            p,y,final_alarm,gated,max_fault_security_rate)
+        self.validation_security_constraint_feasible=self.head_calibration["security_feasible"]
+        self.validation_fault_security_rate=self.head_calibration["false_security"]
+        self.validation_coverage=self.head_calibration["coverage"]
         return self
+
+    def _calibration_alarm(self,validation,alarm):
+        return alarm,False
+
+    def _guard_inputs(self,validation):
+        d=MultiLabelDetector.predict_details(self,validation)
+        alarm,gated=self._calibration_alarm(validation,d['matched_alarm'])
+        states=apply_gate(np.column_stack((d['attack_state'],d['fault_state'])),alarm,gated)
+        return d,states,alarm
 
     def predict_details(self, df):
         p = self.scores(df)

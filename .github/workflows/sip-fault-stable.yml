@@ -4,6 +4,12 @@ on:
   push:
     paths:
       - 'sip/sip_fault_stable.py'
+      - 'sip/sip_fault_calibration.py'
+      - 'sip/sip_fault_multilabel.py'
+      - 'sip/sip_fault_guard.py'
+      - 'sip/sip_fault_temporal.py'
+      - 'sip/test_fault_calibration.py'
+      - 'sip/check_fault_calibration_regression.py'
       - 'sip/sip_fault_stable_pairs.py'
       - 'sip/run_fault_stable.py'
       - 'sip/test_fault_stable.py'
@@ -24,7 +30,23 @@ jobs:
           python-version: '3.11'
       - run: pip install numpy==1.26.4 pandas==2.2.3 networkx==3.4.2 scikit-learn==1.6.1 joblib==1.4.2
       - working-directory: sip
-        run: python -m unittest -v test_fault_stable
+        run: python -m unittest -v test_fault_calibration test_fault_stable
+  calibration-regression:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy==1.26.4 pandas==2.2.3 networkx==3.4.2 scikit-learn==1.6.1 joblib==1.4.2
+      - working-directory: sip
+        run: python check_fault_calibration_regression.py
   experiment:
     needs: tests
     runs-on: ubuntu-latest

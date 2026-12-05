@@ -10,6 +10,7 @@ from sip_fault_detector import CONSENSUS
 from sip_fault_temporal import TemporalAttributor,TemporalGuard,prepare
 from sip_fault_multilabel import MultiLabelDetector,combine_states
 from ticd import TICDetector
+from sip_fault_calibration import diagnosis_metrics
 
 LOCAL_SOURCE=("obs_total_messages","obs_resp_total","obs_ratio_register",
               "obs_ratio_resp_5xx","obs_invite_mean_retransmits",
@@ -136,7 +137,6 @@ class StableDetector(TemporalGuard):
         return self.binary.predict_proba(self.features._matrix(df))[:,1]
 
     def calibrate(self,validation,target_fpr=.01,max_fault_security_rate=.05):
-        super().calibrate(validation,target_fpr,max_fault_security_rate)
         norm=validation.incident_class.eq("normal").to_numpy()
         score=self.stable_score(validation)
         hard=self.hard_flags(validation)
@@ -149,7 +149,16 @@ class StableDetector(TemporalGuard):
               feasible=bool(feasible),pooled_fpr=float(alarm[norm].mean()),
               worst_run_fpr=max(rates.values()),per_run_fpr=rates,
               anomaly_recall=float(alarm[~norm].mean()))
+        # Fit the independent gate FIRST, then use its exact decisions
+        # while selecting diagnostic thresholds and guard policies.
+        super().calibrate(validation,target_fpr,max_fault_security_rate)
+        d=self.predict_details(validation)
+        self.final_calibration=diagnosis_metrics(validation.incident_class.to_numpy(),
+              np.column_stack((d["attack_state"],d["fault_state"])),d["alarm"])
         return self
+
+    def _calibration_alarm(self,validation,alarm):
+        return self.hard_flags(validation)|(self.stable_score(validation)>self.stable_threshold),True
 
     def predict_details(self,df):
         d=super().predict_details(df)
