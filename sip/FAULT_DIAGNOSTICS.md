@@ -272,3 +272,27 @@ variants. The nine-series rerun uses the unchanged seeds/capacities;
 it is a development regression, not an independent confirmatory test.
 Past commits preserve the original results. No test labels used for
 threshold selection.
+
+## Joint diagnostic threshold and guard search
+
+Regression run 47518512773 fixed the degenerate link-degradation exclusion
+(Macro-F1 .4471 -> .8407; exact attack recall 0 -> 78.53%, mixed 0 ->
+66.76%). However, the all-family exact attack recall fell to 68.37%.
+JointStableDetector keeps the same learned scores, validity features,
+and independent worst-run anomaly gate. It searches both head thresholds,
+independent uncertainty margins and guard policies together on validation.
+It evaluates final four-class confusion counts, with unresolved decisions
+counted as misses, and keeps absolute class/head recall and conditional
+guard retention constraints. Worst-family fault-only false security is
+constrained after the guard (pooled when no guard), with explicit
+infeasible fallback, not an assertion that all constraints are achieved.
+No positive cause can bypass the alarm gate. The search uses cached
+confusion-count matrices and deduplicated masks; the selected counts are
+verified against actual inference. It is an exhaustive finite-grid
+search, not global continuous optimization. The no-guard variant does
+not enforce the silence veto and is a diagnostic ablation only.
+New seeds 8101–8108, 8201–8206, 8301–8316, 16 test realizations, unchanged
+pair separation and capacity schedules, eight family exclusion folds.
+Compare joint and sequential calibration on identical features/scores,
+TICD and no-TICD, no-local and head-max alarm ablations. The prior
+implementations remain unchanged. No external SIP testbed confirmation.
