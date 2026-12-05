@@ -16,12 +16,14 @@ TRAIN_VIEWS = ("standard", "weak", "off")
 TEST_PHASES = ("test_nominal", "test_inter", "test_fast")
 BASELINE = "Structural diagnosis"
 TARGET = 0.90
-POLICIES = {"low_fpr": (0.01, 0.025), "high_recall": (0.03, 0.05)}
+FPR_POLICIES = {"low_fpr": 0.01, "moderate_fpr": 0.03}
+CALIBRATION_RECALL_TARGET = 0.94
+ATTACK_RELABEL_BUDGET = 0.025
 BASE_COLUMNS = (
     "obs_total_messages", "obs_entropy", "obs_inbound_outbound_ratio",
     "obs_n_unique_peers", "obs_s6a_dominance_ratio", "obs_s6a_top2_ratio",
     "obs_s6a_gini", "cu_rtt_delay_ms", "cu_response_time_jitter",
-)
+) + P.PROFILE_COLUMNS
 
 
 def seed_for(split, family, replicate=0, condition=0):
@@ -93,12 +95,12 @@ def specialist_scores(model, features, frame):
     return {"window": window, "persistent": np.fmax(window, recent.to_numpy())}
 
 
-def add_fault_evidence(baseline, evidence):
+def add_fault_evidence(baseline, evidence, mixed_evidence):
     """Retain attack evidence when the specialist also detects a fault."""
     prediction = baseline.copy()
     has_attack = np.isin(baseline, ("attack", "mixed"))
     prediction[evidence & ~has_attack] = "fault"
-    prediction[evidence & has_attack] = "mixed"
+    prediction[mixed_evidence & (baseline == "attack")] = "mixed"
     return prediction
 
 
@@ -110,35 +112,68 @@ def threshold_for(values, allowed):
     return float(np.partition(values, boundary)[boundary])
 
 
+def recall_gate(batches, method):
+    positive_count = 0
+    known_count = 0
+    pending = []
+    for batch in batches:
+        fault = batch["cause"] == "fault"
+        baseline = batch["baseline"]
+        positive_count += int(fault.sum())
+        known_count += int((fault & (baseline == "fault")).sum())
+        pending.append(batch[method][fault & np.isin(baseline, ("normal", "uncertain"))])
+    scores = np.concatenate(pending)
+    needed = min(len(scores), max(0, int(np.ceil(CALIBRATION_RECALL_TARGET * positive_count)) - known_count))
+    if not needed:
+        return 1.0
+    return float(np.nextafter(threshold_for(scores, needed - 1), -np.inf))
+
+
 def calibrate(batches):
     """Select temporal scoring and thresholds on calibration worlds only."""
-    policies = {}
-    for name, (normal_cap, attack_cap) in POLICIES.items():
-        candidates = []
-        for method in ("window", "persistent"):
+    candidates = {name: [] for name in (*FPR_POLICIES, "high_recall")}
+    for method in ("window", "persistent"):
+        attack_gate = -1.0
+        for batch in batches:
+            attack = batch["cause"] == "attack"
+            new_mixed = attack & (batch["baseline"] == "attack")
+            attack_gate = max(attack_gate, threshold_for(
+                batch[method][new_mixed], int(ATTACK_RELABEL_BUDGET * attack.sum())
+            ))
+        gates = {"high_recall": recall_gate(batches, method)}
+        for name, normal_cap in FPR_POLICIES.items():
             gate = -1.0
             for batch in batches:
-                label, baseline, score = batch["cause"], batch["baseline"], batch[method]
-                normal = label == "normal"
+                normal = batch["cause"] == "normal"
                 normal_room = max(0, int(normal_cap * normal.sum()) -
-                                  int((normal & (baseline != "normal")).sum()))
-                attack = label == "attack"
-                gate = max(
-                    gate,
-                    threshold_for(score[normal & (baseline == "normal")], normal_room),
-                    threshold_for(score[attack & (baseline != "mixed")],
-                                  int(attack_cap * attack.sum())),
-                )
-            reports = []
+                                  int((normal & (batch["baseline"] != "normal")).sum()))
+                gate = max(gate, threshold_for(
+                    batch[method][normal & (batch["baseline"] == "normal")], normal_room
+                ))
+            gates[name] = gate
+        for name, gate in gates.items():
+            recalls, false_alarms, normal_count = [], 0, 0
             for batch in batches:
-                pred = add_fault_evidence(batch["baseline"], batch[method] > gate)
-                keep = batch["cause"] == "fault"
-                reports.append(np.mean(pred[keep] == "fault"))
-            candidates.append((float(np.mean(reports)), method, gate))
-        recall, method, gate = max(candidates)
-        policies[name] = {"method": method, "threshold": gate, "calibration_fault_recall": recall,
-                          "normal_fpr_budget": normal_cap, "attack_relabel_budget": attack_cap}
-    return policies
+                scores = batch[method]
+                pred = add_fault_evidence(batch["baseline"], scores > gate, scores > attack_gate)
+                cause = batch["cause"]
+                recalls.append(float(np.mean(pred[cause == "fault"] == "fault")))
+                normal_count += int((cause == "normal").sum())
+                false_alarms += int(((cause == "normal") & (pred != "normal")).sum())
+            recall = float(np.mean(recalls))
+            fpr = false_alarms / normal_count
+            if name == "high_recall" and recall >= TARGET:
+                rank = (True, -fpr, recall)
+            else:
+                rank = (False, recall, -fpr)
+            candidates[name].append((rank, {
+                "method": method, "threshold": gate, "attack_threshold": attack_gate,
+                "calibration_fault_recall": recall, "calibration_normal_fpr": fpr,
+                "normal_fpr_budget": FPR_POLICIES.get(name),
+                "attack_relabel_budget": ATTACK_RELABEL_BUDGET,
+            }))
+    return {name: max(options, key=lambda option: option[0])[1]
+            for name, options in candidates.items()}
 
 
 def original_predict(frame, features, baseline):
@@ -201,7 +236,9 @@ def predict(frame, base_features, extra, bundle):
     scores = specialist_scores(bundle["specialist"], augment(base_features, extra), frame)
     result = {"v27": baseline}
     for name, policy in bundle["policies"].items():
-        result[name] = add_fault_evidence(baseline, scores[policy["method"]] > policy["threshold"])
+        evidence = scores[policy["method"]]
+        result[name] = add_fault_evidence(baseline, evidence > policy["threshold"],
+                                          evidence > policy["attack_threshold"])
     return result
 
 
