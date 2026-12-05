@@ -296,3 +296,36 @@ pair separation and capacity schedules, eight family exclusion folds.
 Compare joint and sequential calibration on identical features/scores,
 TICD and no-TICD, no-local and head-max alarm ablations. The prior
 implementations remain unchanged. No external SIP testbed confirmation.
+
+## Independent simulated route-plane observations
+
+Run 47524358598 confirmed joint calibration improvement (paired p=.00519),
+but the excluded routing-misconfiguration fold had 62.42% positive
+security decisions and only 9.06% correct fault attribution. The original
+transaction generator represents malicious diversion and erroneous routing
+via the same covert_redirect perturbation. A new optional route-plane
+sidecar models approved next-hop distribution, installed configuration,
+and actual forwarding distribution for proxies. Both accidental runtime
+defects and malicious configuration changes are allowed; neither cause
+has a unique signature. The master samples forwarding counts with
+independent RNG and transport loss, and retrieves noisy config snapshots.
+Missing/stale snapshots and insufficient observed INVITEs are explicitly
+unavailable. The sidecar does not modify the original transaction counts
+and cannot be interpreted as measured packet traces, true installed state,
+or cryptographic attestation. Route evidence is unavailable on non-proxies.
+Benign reroute changes the approved distribution. In the standard regime,
+configuration-path frequencies are .8 for routing faults and .2 for
+compromise; ambiguous stress equalizes them at .5 and increases dropout
+and stale snapshots. This is a modeling assumption, not a measured
+frequency. The same sidecar data are supplied to baseline and enhanced
+models (the baseline ignores new columns). Compare flow only, flow+config,
+TICD and no-TICD, guard support and no guard. Fresh seed ranges 9101–9316,
+same split pairs and capacity schedules. All eight LOFO folds plus two
+ambiguity stress series. Report routing-specific attribution and benign
+reroute false alarms, not just aggregate metrics. No feature directly
+contains scenario labels or the route mechanism flag. Config and actual
+route effects can be observationally indistinguishable; a mismatch is
+not proof of malicious intent. The legacy simulator's internal honest
+zone median is used by the modeled attacker, not directly exported as
+a new detector feature; the existing simulator remains a limitation.
+No real SIP validation.
