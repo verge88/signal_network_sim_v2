@@ -221,7 +221,7 @@ def experiment(run,held,profile,out):
     tap=H.fit_tap(train,run)
     centers=V21.fit_profile(train)
     modes=Old.fit_modes(train,run)
-    reference=fit_reference(train,modes)
+    tail_reference=fit_reference(train,modes)
     del train
     def score(dd,z):
         role=dd.node_type.astype(str).to_numpy()
@@ -229,7 +229,7 @@ def experiment(run,held,profile,out):
         v22=(v21,*Old.multimode_score(dd,z,modes),role)
         v23=(v22,*V23.local_score(dd,z),role)
         v24=(v23,*V24.channel_accumulation(dd,z,modes),role)
-        signals=rarity(v22[1:4],v23[1:4],role,groups(dd),reference)
+        signals=rarity(v22[1:4],v23[1:4],role,groups(dd),tail_reference)
         return v24,signals,role,dd.node_id.to_numpy()
     cal=[];domains=[]
     for phase in CAL:
@@ -261,7 +261,7 @@ def experiment(run,held,profile,out):
                 attack_gate=policy["previous"]["split"]["attack_gate"],fault_gate=policy["previous"]["split"]["fault_gate"]))
     pd.DataFrame(calibration).to_csv(out/"calibration.csv",index=False)
     (out/"policy.json").write_text(json.dumps(dict(policy=policy,centers=centers,modes={k:v.tolist() for k,v in modes.items()}),indent=2))
-    joblib.dump(dict(models=models,tap=tap,cols=cols,policy=policy,centers=centers,modes=modes,reference=reference,held=held),out/"model.joblib",compress=2)
+    joblib.dump(dict(models=models,tap=tap,cols=cols,policy=policy,centers=centers,modes=modes,reference=tail_reference,held=held),out/"model.joblib",compress=2)
     del cal
     rows=[];episodes=[];cm=[];reference=None
     for phase in TEST:
