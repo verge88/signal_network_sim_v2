@@ -84,7 +84,7 @@ def generate(root,out):
     # 08: worst distribution by job
     fig,ax=plt.subplots(figsize=(7.1,3.7))
     series=[w.loc[w.model.eq(n),"max_fpr"].to_numpy()*100 for n in order]
-    bp=ax.boxplot(series,patch_artist=True,showfliers=True)
+    bp=ax.boxplot(series,positions=np.arange(len(order)),patch_artist=True,showfliers=True)
     for i,box in enumerate(bp["boxes"]):box.set_facecolor(gray[i]);box.set_edgecolor("black")
     ax.axhline(1,color="black",ls="--");model_axis(ax);ax.set_ylabel("Максимальный FPR в задании, %")
     finish(fig,"08_job_fpr_distribution","Распределение максимального FPR по независимым группам реализаций (175 заданий на метод).")
@@ -129,7 +129,7 @@ def generate(root,out):
     q=e[(e.sensor=="standard")&(e.cause=="fault")&(e.detected==True)&e.delay_s.notna()]
     fig,ax=plt.subplots(figsize=(7.1,3.6))
     arrays=[q.loc[q.model.eq(n),"delay_s"].to_numpy() for n in order]
-    ax.boxplot(arrays,showfliers=False);model_axis(ax);ax.set_ylabel("Задержка обнаружения, с")
+    ax.boxplot(arrays,positions=np.arange(len(order)),showfliers=False);model_axis(ax);ax.set_ylabel("Задержка обнаружения, с")
     finish(fig,"14_episode_delay","Задержка от начала чистого эпизода до трёх последовательных тревог; только обнаруженные эпизоды, штатный режим.")
     # 15: paired differences, not independent arm CIs
     q=delta[(delta.metric=="fault_recall")&(delta.model!=reference)].set_index("model")

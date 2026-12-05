@@ -231,16 +231,37 @@ def summarize(root,trained,out):
         attack_windows=a.reset_index(),conditions=cond.reset_index(),scenario_groups=group.reset_index(),role_fpr=roles.reset_index(),
         confusion_standard=cm,episode_summary=es.reset_index(),confidence_intervals=ci,paired_deltas=delta,
         worst=worst.reset_index(),exceedances=worst_views,calibration_summary=cal_sum.reset_index(),budgets=budget)
+    tables["definitions"]=pd.DataFrame([
+        ("FPR","Доля нормальных интервалов, классифицированных как аномальные."),
+        ("fault_recall","Доля чистых интервалов сбоя с решением «сбой»."),
+        ("fault_alert_recall","Доля чистых интервалов сбоя с любым аномальным решением."),
+        ("attack_recall / mixed_recall","Доля интервалов истинного класса с правильным решением."),
+        ("mean / max","Среднее по тестовым режимам / максимум по режимам."),
+        ("macro_f1","Макро-F1 четырёх истинных классов; неопределённые решения учитываются как ошибки."),
+        ("correct / detected","На уровне интервалов — доли правильных / любых аномальных решений; на уровне эпизодов — три последовательных соответствующих решения."),
+        ("delay_s","Секунды от начала эпизода; только обнаруженные эпизоды."),
+        ("lo / hi","95%-й парный стратифицированный кластерный бутстреп-интервал."),
+        ("mean_delta","Разность долей относительно Recal 0065; в Excel показана в процентных пунктах."),
+        ("confusion_standard","Матрица ошибок только штатных наблюдений всех 525 реализаций."),
+        ("Ограничение","Все девять семейств представлены в обучении; не LOFO. Режимы наблюдения одной реализации зависимы."),
+    ],columns=["Показатель","Определение"])
     for name,q in dict(**data,calibration=cal,**tables).items():q.to_csv(out/(name+".csv"),index=False,encoding="utf-8-sig")
     with pd.ExcelWriter(out/"diameter_final_tables.xlsx",engine="openpyxl") as wr:
         for name,q in tables.items():
             q.to_excel(wr,sheet_name=name,index=False)
             sh=wr.sheets[name];sh.freeze_panes="B2";sh.auto_filter.ref=sh.dimensions
             for cells in sh.columns:
-                title=str(cells[0].value);width=min(45,max(13,len(title)+2))
+                title=str(cells[0].value);width=min(48,max(13,len(title)+2,max((len(str(cell.value)) for cell in cells[1:] if isinstance(cell.value,str)),default=0)+2))
                 sh.column_dimensions[cells[0].column_letter].width=width
+                fraction=("recall" in title or "fpr" in title or title in ("correct","detected","macro_f1","row_fraction","fault_as_attack","attack_as_fault","mixed_as_fault","uncertain_rate","lo","hi","mean_delta","total_cap","baseline_cap","ml_cap")) and title not in ("views_ge_1pct","jobs_ge_1pct")
                 for cell in cells[1:]:
-                    if isinstance(cell.value,float):cell.number_format="0.0000"
+                    if isinstance(cell.value,float):cell.number_format="0.0000%" if fraction else "0.0000"
+                    if name=="definitions":
+                        from openpyxl.styles import Alignment
+                        cell.alignment=Alignment(wrap_text=True,vertical="top")
+            if name=="definitions":
+                sh.column_dimensions["A"].width=32;sh.column_dimensions["B"].width=100
+                for row in range(2,sh.max_row+1):sh.row_dimensions[row].height=32
     protocol=dict(primary=PRIMARY,reference=REFERENCE,calibration_worlds=N_CAL,test_worlds=N_TEST,
         test_hours=N_TEST*HOURS,calibration_hours=N_CAL*HOURS,total_hours=(N_TEST+N_CAL)*HOURS,
         test_jobs=N_JOBS,paired_views=N_VIEWS,models=list(NAMES),known_families=list(V.KNOWN)+list(FAMILIES),

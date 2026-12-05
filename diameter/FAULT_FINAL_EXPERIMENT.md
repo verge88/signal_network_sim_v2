@@ -23,7 +23,7 @@ mixed >=80% are targets, not guaranteed.
 
 Outputs: summary CSVs, complete raw metric/episode/confusion/role/
 fault/attack CSVs, model and world manifests, paired stratified
-cluster bootstrap 95% CIs (4000 draws), XLSX with 16 summary sheets,
+cluster bootstrap 95% CIs (4000 draws), XLSX with 15 summary sheets and one definitions sheet,
 per-family and condition statistics, exceedances and calibration
 comparison. Confusion counts in standard view only to avoid counting
 fast world five times. Episode correctness means three consecutive
