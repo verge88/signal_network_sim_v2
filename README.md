@@ -34,6 +34,19 @@ python -m experiments.baseline run --protocol sip --seeds 42
 
 **Важно:** научный источник истины для SS7 — `ss7/fix.py` через `ss7/canonical.py`. Старый `ss7_simulator_v7.py` оставлен для совместимости GUI; результаты этих реализаций не следует смешивать без отдельной проверки.
 
+### Классификация инцидентов SIP
+
+Workflow **Train SIP incident classifier** обучает Random Forest на шести независимых симуляциях и проверяет на трёх других. Модель выдаёт `normal`, `attack` или `technical_fault` для одного узла за интервал наблюдения. Сбои включают потерю пакетов, задержку канала и рост числа серверных ответов 5xx. Плановое обслуживание относится к штатным событиям. Сценарии атак и сбоев в эксперименте не пересекаются на одном узле.
+
+Локальный запуск: `python -m sip.train_incidents`. Артефакт Actions `sip-incident-classifier` содержит модель и `metrics.json` с порядком признаков, матрицей ошибок (строки — фактические классы), версией scikit-learn и результатами по сценариям. Для применения к таблице наблюдений симулятора:
+
+```python
+import joblib
+
+model = joblib.load("sip_incident.joblib")
+predictions = model.predict(observations.loc[:, model.feature_names_in_])
+```
+
 ## Происхождение
 
 Исходники перенесены из [verge88/signal_network_sim](https://github.com/verge88/signal_network_sim), коммит `117282e355ceb6486cc879df2467172fbc155942`. Исключены 5G SBA, тесты 5G, временные кэши, резервные копии, сгенерированные датасеты, рисунки, бинарные артефакты и устаревшие скрипты установки патчей. Упоминания 5G в GUI удалены.

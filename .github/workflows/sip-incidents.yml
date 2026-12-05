@@ -1,0 +1,42 @@
+name: Train SIP incident classifier
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'sip/train_incidents.py'
+      - 'sip/sip_sim_v4_claude.py'
+      - '.github/workflows/sip-incidents.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install simulation and classifier dependencies
+        run: python -m pip install numpy==2.2.6 pandas==2.3.3 networkx==3.4.2 scikit-learn==1.7.2 joblib==1.5.2
+      - name: Train and evaluate on separate simulations
+        run: python -m sip.train_incidents --output results/sip-incidents
+      - name: Summarize held-out results
+        run: |
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+          report = json.loads(Path("results/sip-incidents/metrics.json").read_text())
+          print("| Class | Precision | Recall | F1 | Rows |")
+          print("|---|---:|---:|---:|---:|")
+          for label in report["classes"]:
+              m = report["metrics"][label]
+              print(f"| {label} | {m['precision']:.3f} | {m['recall']:.3f} | {m['f1-score']:.3f} | {int(m['support'])} |")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sip-incident-classifier
+          path: results/sip-incidents/
+          if-no-files-found: error
