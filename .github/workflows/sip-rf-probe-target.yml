@@ -1,0 +1,128 @@
+name: SIP RF repeated probe recall
+on:
+  workflow_dispatch:
+  push:
+    paths: ['sip/rf_probe_target.py', '.github/workflows/sip-rf-probe-target.yml']
+permissions:
+  contents: read
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 networkx==3.4.2 scikit-learn==1.7.2 joblib==1.5.2 matplotlib==3.10.7
+      - run: python -m sip.rf_probe_target fit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forest
+          path: results/model.joblib
+          if-no-files-found: error
+  cal:
+    needs: fit
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        shard: [0,1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 networkx==3.4.2 scikit-learn==1.7.2 joblib==1.5.2 matplotlib==3.10.7
+      - uses: actions/download-artifact@v4
+        with:
+          name: forest
+          merge-multiple: true
+          path: results
+      - run: python -m sip.rf_probe_target cal --shard ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cal-${{ matrix.shard }}
+          path: results/cal-*.csv
+          if-no-files-found: error
+  freeze:
+    needs: cal
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 networkx==3.4.2 scikit-learn==1.7.2 joblib==1.5.2 matplotlib==3.10.7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cal-*
+          merge-multiple: true
+          path: results
+      - run: python -m sip.rf_probe_target cal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frozen
+          path: results/threshold.txt
+          if-no-files-found: error
+  test:
+    needs: freeze
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        shard: [0,1,2,3,4,5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 networkx==3.4.2 scikit-learn==1.7.2 joblib==1.5.2 matplotlib==3.10.7
+      - uses: actions/download-artifact@v4
+        with:
+          name: forest
+          merge-multiple: true
+          path: results
+      - uses: actions/download-artifact@v4
+        with:
+          name: frozen
+          merge-multiple: true
+          path: results
+      - run: python -m sip.rf_probe_target test --shard ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-${{ matrix.shard }}
+          path: results/test-*.csv
+          if-no-files-found: error
+  report:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 networkx==3.4.2 scikit-learn==1.7.2 joblib==1.5.2 matplotlib==3.10.7
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-*
+          merge-multiple: true
+          path: results
+      - uses: actions/download-artifact@v4
+        with:
+          name: forest
+          merge-multiple: true
+          path: results
+      - uses: actions/download-artifact@v4
+        with:
+          name: frozen
+          merge-multiple: true
+          path: results
+      - run: python -m sip.rf_probe_target test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sip-rf-probe-target
+          path: results/
+          if-no-files-found: error

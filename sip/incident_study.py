@@ -55,7 +55,7 @@ class StudySim(SIPSimulator):
                 link.maintenance_delay_mult += ms / link.propagation_delay_ms
 
 
-def cohort(seed, block=None):
+def cohort(seed, block=None, simulator=StudySim):
     rng = np.random.default_rng(seed)
     if block is None:
         block = TEST.index(seed)
@@ -63,7 +63,7 @@ def cohort(seed, block=None):
     jitter = [0.3, 3.0][(block // 2) % 2]
     cfg = SimulationConfig(seed=seed, n_proxy=3 + block % 3, n_ua_gw=4 + block % 4)
     attacks, normal, faults, profiles = [], [], [], {}
-    sim = StudySim(cfg, attacks, normal, faults)
+    sim = simulator(cfg, attacks, normal, faults)
     sim.injector = StudyInjector(sim.rng)
     sim.tick, sim.noise, sim.jitter, sim.profiles = -1, np.random.default_rng(seed+10000), jitter, profiles
     slaves = [n for n in sim.topology.nodes.values() if n.role == NodeRole.SLAVE]
@@ -107,7 +107,11 @@ def cohort(seed, block=None):
                              load=load, jitter=jitter))
     sim.n_intervals = end
     sim.run()
-    df = sim.to_dataframe()[["node_id", "interval", *FEATURES]].copy()
+    records = sim.to_dataframe()
+    cols = ["node_id", "interval", *FEATURES]
+    if "probe_rtt_ms" in records:
+        cols.append("probe_rtt_ms")
+    df = records[cols].copy()
     df["seed"], df["episode"], df["truth"] = seed, -1, "normal"
     for e in episodes:
         mask = (df.node_id == e["node_id"]) & df.interval.between(e["start"], e["end"]-1)
