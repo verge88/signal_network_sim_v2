@@ -1,0 +1,113 @@
+name: Diameter expanded robust baseline validation
+on:
+  push:
+    branches: [improve/diameter-fault-refinement]
+    paths:
+      - 'diameter/diameter_fault_expanded.py'
+      - 'tests/test_diameter_fault_diagnosis_expanded.py'
+      - '.github/workflows/diameter-fault-expanded.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: diameter-fault-expanded-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1 networkx==3.4.2 joblib
+      - run: python -m unittest discover -s tests -p 'test_diameter_fault_diagnosis*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: diameter-fault-fpr-model
+          path: incumbent
+          github-token: ${{ github.token }}
+          run-id: 47548197165
+      - run: |
+          python - <<'PY'
+          from hashlib import sha256
+          import json
+          from pathlib import Path
+          folder = Path("incumbent")
+          manifest = json.loads((folder / "manifest.json").read_text())
+          for file, field in (("model.joblib", "model_sha256"), ("calibration_profile.json", "profile_sha256")):
+              if sha256((folder / file).read_bytes()).hexdigest() != manifest[field]:
+                  raise SystemExit(f"Checksum mismatch: {file}")
+          PY
+          python -u diameter/diameter_fault_expanded.py fit --profile incumbent/calibration_profile.json --source incumbent/model.joblib --out trained
+          cp incumbent/calibration_profile.json trained/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-expanded-model
+          path: trained/
+          if-no-files-found: error
+          retention-days: 90
+  test:
+    needs: fit
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        replicate: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        family: [service_activity_collapse, routing_misallocation, command_mix_shift, cu_integrity_fault, cu_loss_only]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1 networkx==3.4.2 joblib
+      - uses: actions/download-artifact@v4
+        with:
+          name: diameter-fault-expanded-model
+          path: trained
+      - run: >-
+          python -u diameter/diameter_fault_expanded.py test
+          --profile trained/calibration_profile.json --model trained/model.joblib
+          --replicate ${{ matrix.replicate }} --family ${{ matrix.family }} --out results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-expanded-test-${{ matrix.family }}-${{ matrix.replicate }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 14
+  summarize:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1 networkx==3.4.2 joblib
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: diameter-fault-expanded-test-*
+          path: results
+      - run: python -u diameter/diameter_fault_expanded.py summarize --root results --out summary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-expanded-summary
+          path: summary/
+          if-no-files-found: error
+          retention-days: 90
