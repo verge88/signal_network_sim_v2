@@ -194,3 +194,26 @@ except the excluded one. Full outage can mask injected attack activity;
 the mixed label describes injected causes, not necessarily observable
 evidence. The previous generator's defaults are unchanged. No real SIP
 validation or statistical superiority claim is made.
+
+## Seventh-stage temporal attribution and validation-pair separation
+
+All nine guard experiments (47505694301) completed. The old guard reduced
+known fault-only positive security decisions from 2.77% to 1.66%, but exact
+mixed recall fell from 72.34% to 45.53% on unseen pairs. Excluded routing
+misconfiguration still yielded 77.59% positive attack decisions.
+The temporal stage uses current and trailing two polls, masks stale or
+unverified transaction measurements, and keeps missing values and validity
+counts. No future measurements enter inference features. The three pair
+sets (8 each) are disjoint across fit, validation, and test. Validation
+guard calibration separately constrains retention on attack-only and
+mixed windows (80% target each) and worst fault-only family false security
+(5% target); infeasibility is disclosed. A high attack score may bypass
+the relative-distance criterion only within calibrated absolute positive
+support; observed silence still forces deferral. No gate hides alarms
+or asserts a negative attack decision. A separate temporal HGB comparator
+gets the same additional features, and a temporal multilabel model
+without the guard is retained. Eight new independent test run seeds,
+6101–6308 split ranges, and per-run metrics support later paired analysis.
+The family exclusion folds still share the test cohort. These features
+do not establish intent, and indistinguishable causes remain unresolved
+in principle. The earlier guard is preserved for comparison.
