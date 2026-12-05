@@ -143,3 +143,27 @@ from training and validation generation and test it on fresh run seeds
 replications. Thresholds are calibrated on validation only. The previous
 benchmark is preserved. The availability threshold and trusted collector
 assumption still require external validation. No real SIP trace is used.
+
+## Fifth-stage multi-label diagnosis
+
+Previous experiment 47402306060 completed all nine series. On the all-family
+cohort the diagnostic cascade had 42.26% exact mixed recall and 98.20%
+anomaly recall. The new implementation has independent supervised binary
+heads for security and fault indicators, sharing the normal-only TICD
+reference and the same observable features as the evidence HGB comparator.
+Each head has positive, negative and unresolved states. A positive security
+and positive fault decision can coexist even when CU availability is low.
+No hard availability flag proves a fault or automatically vetoes a mixed
+decision. The separate open-set alarm may prevent a normal diagnosis.
+Validation chooses a 1% normal alarm budget and a fixed grid of head
+thresholds/margins, preferring solutions with <=5% positive security head
+rate on fault-only validation rows when feasible, then four-way macro-F1.
+These are design targets, not guaranteed rates under shift. Operational
+alarm FPR includes positive head decisions, so it may exceed the matched
+alarm channel budget. Report both. The scores are not calibrated posterior
+probabilities. The new tests use fresh seeds 4101–4304, an all-family series,
+eight family-exclusion series, same-input baselines, and TICD/open/availability
+ablations. Distinguish exact cause, partial head recognition, and alarm recall.
+Mixed scenarios remain the previous limited four combinations; the study
+does not establish generalization to arbitrary simultaneous failures and
+attacks or real SIP implementations.
