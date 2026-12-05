@@ -97,6 +97,12 @@ class AttackType(Enum):
     PROXY_COMPROMISE = "proxy_compromise"
 
 
+class FaultType(Enum):
+    PACKET_LOSS = "packet_loss"
+    LINK_DELAY = "link_delay"
+    SERVICE_FAILURE = "service_failure"
+
+
 class NormalEventType(Enum):
     NONE = "none"
     TRAFFIC_SPIKE = "traffic_spike"
@@ -323,6 +329,19 @@ class NormalScenario:
     start_interval: int
     end_interval: int
     intensity: float = 1.0
+
+
+@dataclass
+class FaultScenario:
+    fault_type: FaultType
+    target_nodes: List[int]
+    start_interval: int
+    end_interval: int
+    severity: float = 0.5
+
+    def __post_init__(self):
+        if not 0 < self.severity <= 1:
+            raise ValueError("fault severity must be in (0, 1]")
 
 
 @dataclass
@@ -1235,10 +1254,11 @@ class SIPScenarioInjector:
 # ──────────────────────────────────────────────────────────
 
 class SIPSimulator:
-    def __init__(self, config, attacks, normal_events):
+    def __init__(self, config, attacks, normal_events, faults=()):
         self.config = config
         self.attacks = attacks
         self.normal_events = normal_events
+        self.faults = faults
         self.rng = np.random.default_rng(config.seed)
         self.topology = SIPNetworkTopology(config)
         self.traffic_gen = SIPTrafficGenerator(self.topology, config)
@@ -1264,6 +1284,14 @@ class SIPSimulator:
             active_events = [e for e in self.normal_events
                              if e.start_interval <= t < e.end_interval]
             self._apply_maintenance(active_events)
+            node_faults = {}
+            for fault in self.faults:
+                if fault.start_interval <= t < fault.end_interval:
+                    for nid in fault.target_nodes:
+                        if nid in node_faults:
+                            raise ValueError("overlapping technical faults on the same node")
+                        node_faults[nid] = fault
+                        self._apply_link_fault(nid, fault)
 
             node_traffic = {}
             for nid, node in self.topology.nodes.items():
@@ -1289,6 +1317,16 @@ class SIPSimulator:
                         override.update(self.injector.get_normal_overrides(e))
                         event_type = e.event_type
 
+                fault = node_faults.get(nid)
+                if fault and fault.fault_type == FaultType.SERVICE_FAILURE:
+                    # An unhealthy SIP service returns more server errors.
+                    share = 0.05 + 0.60 * fault.severity
+                    response = dict(node.resp_dist)
+                    response.update(override.get("resp_dist", {}))
+                    other = sum(v for k, v in response.items() if k != "resp_5xx")
+                    response["resp_5xx"] = other * share / (1 - share)
+                    override["resp_dist"] = response
+
                 traffic = self.traffic_gen.generate_node_traffic(
                     node, t, override if override else None)
                 traffic["_attack_type"] = attack_type
@@ -1313,6 +1351,9 @@ class SIPSimulator:
                     record = self._build_record(
                         t, sid, node, mid, true_traffic, cu_result,
                         attack_type, event_type)
+                    if self.faults:
+                        fault = node_faults.get(sid)
+                        record["fault_type"] = fault.fault_type.value if fault else "none"
                     self.records.append(record)
 
             self._reset_maintenance()
@@ -1464,6 +1505,15 @@ class SIPSimulator:
         result["mean_cu_processing_delay_ms"] = float(np.mean(
             [h["cu_processing_delay_ms"] for h in history]))
         return result
+
+    def _apply_link_fault(self, nid, fault):
+        for (src, dst), link in self.topology.links.items():
+            if nid not in (src, dst):
+                continue
+            if fault.fault_type == FaultType.PACKET_LOSS:
+                link.maintenance_loss_mult *= 1 + 600 * fault.severity
+            elif fault.fault_type == FaultType.LINK_DELAY:
+                link.maintenance_delay_mult *= 1 + 18 * fault.severity
 
     def _apply_maintenance(self, active_events):
         for event in active_events:
