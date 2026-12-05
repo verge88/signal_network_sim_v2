@@ -55,9 +55,10 @@ class StudySim(SIPSimulator):
                 link.maintenance_delay_mult += ms / link.propagation_delay_ms
 
 
-def cohort(seed):
+def cohort(seed, block=None):
     rng = np.random.default_rng(seed)
-    block = TEST.index(seed)
+    if block is None:
+        block = TEST.index(seed)
     load = [0.7, 1.4][block % 2]
     jitter = [0.3, 3.0][(block // 2) % 2]
     cfg = SimulationConfig(seed=seed, n_proxy=3 + block % 3, n_ua_gw=4 + block % 4)
