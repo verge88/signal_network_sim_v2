@@ -9,13 +9,18 @@ class FaultV26Tests(unittest.TestCase):
         x=p.copy();x[0,0]*=.4;x/=x.sum(axis=1,keepdims=True)
         a=V.structural_distance(np.sqrt(x),p)
         self.assertGreater(a[0,0],.1)
-        np.testing.assert_allclose(a[0,1:],0.,atol=1e-12)
-        np.testing.assert_allclose(V.structural_distance(np.sqrt(p),p),0.,atol=1e-12)
+        self.assertAlmostEqual(a[0,1],0.,places=12)
+        np.testing.assert_array_equal(a[0,2:],-1.)
+        benign=V.structural_distance(np.sqrt(p),p)
+        np.testing.assert_allclose(benign[0,:2],0.,atol=1e-12)
+        np.testing.assert_array_equal(benign[0,2:],-1.)
     def test_benign_interpolation(self):
         p=np.array([[.55,.25,.1,.05,.05],[.45,.35,.1,.05,.05]])
         q=V.benign_templates({"A":np.sqrt(p)})["A"]
         np.testing.assert_allclose(q.sum(axis=1),1.)
-        np.testing.assert_allclose(V.structural_distance(np.sqrt(p.mean(axis=0,keepdims=True)),q),0.,atol=1e-7)
+        z=V.structural_distance(np.sqrt(p.mean(axis=0,keepdims=True)),q)
+        np.testing.assert_allclose(z[0,:2],0.,atol=1e-7)
+        np.testing.assert_array_equal(z[0,2:],-1.)
         self.assertTrue((V.structural_distance(np.full((1,5),np.nan),q)==-1).all())
     def test_calibration_path(self):
         y=np.repeat(["normal","attack","fault","mixed"],[400,100,100,100]);n=len(y)
