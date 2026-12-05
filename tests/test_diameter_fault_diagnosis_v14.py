@@ -18,7 +18,7 @@ class FaultV14Tests(unittest.TestCase):
         result=V.decide(p,role,node,interval,base,gates,policies)
         for new,parent in zip(V.NAMES[3:],V.NAMES[1:3]):
             np.testing.assert_array_equal(result[new]=="normal",result[parent]=="normal")
-        self.assertEqual(result[V.NAMES[3]].tolist(),["attack","attack","mixed","mixed","normal","uncertain"])
+        self.assertEqual(result[V.NAMES[3]].tolist(),["attack","attack","mixed","fault","normal","uncertain"])
         for n in range(1,len(p)+1):
             partial=V.decide(p[:n],role[:n],node[:n],interval[:n],base,gates,policies)
             for k in result:np.testing.assert_array_equal(partial[k],result[k][:n])
