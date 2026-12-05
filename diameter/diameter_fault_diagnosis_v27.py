@@ -180,7 +180,7 @@ def fit(run,profile,out):
                 g=y==truth
                 added[truth]=float(np.mean((pred[g]=="fault")&(result[NAMES[4]][g]!="fault")))
                 if n==NAMES[5]:assert added[truth]<=(.001 if truth=="normal" else D.CAUSE_BUDGET)+1e-12
-            calibration.append(dict(run=run,held=held,model=n,phase=phase,sensor=t,fpr=fpr,enforced=enforced,
+            calibration.append(dict(run=run,model=n,phase=phase,sensor=t,fpr=fpr,enforced=enforced,
                 added_attack_as_fault=added["attack"],added_mixed_as_fault=added["mixed"],added_normal_as_fault=added["normal"],
                 attack_gate=policy["previous"]["previous"]["split"]["attack_gate"],fault_gate=policy["previous"]["previous"]["split"]["fault_gate"]))
     pd.DataFrame(calibration).to_csv(out/"calibration.csv",index=False)
@@ -191,10 +191,10 @@ def fit(run,profile,out):
 
 def evaluate(run,held,profile,model,out):
     out.mkdir(parents=True,exist_ok=True)
-    m=json.loads((model/"train_manifest.json").read_text())
-    assert m["run"]==run and m["calibration_sha256"]==digest(profile)
-    assert m["model_sha256"]==digest(model/"model.joblib")
-    assert all(e["fault"] not in NEW for w in m["worlds"] for e in w["episodes"])
+    trained=json.loads((model/"train_manifest.json").read_text())
+    assert trained["run"]==run and trained["calibration_sha256"]==digest(profile)
+    assert trained["model_sha256"]==digest(model/"model.joblib")
+    assert all(e["fault"] not in NEW for w in trained["worlds"] for e in w["episodes"])
     b=joblib.load(model/"model.joblib")
     audit=[];manifest=[]
     def record(phase,e):
@@ -250,8 +250,8 @@ def evaluate(run,held,profile,model,out):
                 for i,k in enumerate(P.OUTPUTS):
                     for j,l in enumerate(P.OUTPUTS):cm.append(dict(run=run,held=held,model=n,condition=cond,truth=k,predicted=l,count=int(c[i,j])))
     assert len({m["seed"] for m in manifest})==1
-    assert digest(model/"model.joblib")==m["model_sha256"]
-    (out/"manifest.json").write_text(json.dumps(dict(run=run,held=held,hours=P.HOURS,calibration_sha256=digest(profile),model_sha256=m['model_sha256'],worlds=manifest),indent=2))
+    assert digest(model/"model.joblib")==trained["model_sha256"]
+    (out/"manifest.json").write_text(json.dumps(dict(run=run,held=held,hours=P.HOURS,calibration_sha256=digest(profile),model_sha256=trained['model_sha256'],worlds=manifest),indent=2))
     for n,r in (("metrics",rows),("episodes",episodes),("confusion",cm),("score_audit",audit)):
         pd.DataFrame(r).to_csv(out/(n+".csv"),index=False)
     print("METRICS V27\n",pd.DataFrame(rows).to_string(index=False),flush=True)
