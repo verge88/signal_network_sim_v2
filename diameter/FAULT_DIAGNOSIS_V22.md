@@ -35,3 +35,15 @@ experimental. Unknown family exclusion maintained before simulation.
 folds, seven views, five independent repeats/family. Preserve
 active-window and pure-episode metrics, print role-stratified audit
 summaries. No independent real stand verification. Main unchanged.
+
+## Correction after first CI attempt
+
+Run 47523585726 stopped before simulation: 91/92 unit tests passed.
+The profile-alert helper now explicitly uses object dtype rather than
+truncating `uncertain` in fixed-width NumPy string arrays. Added full
+synthetic calibration-to-decision test with both profile channels,
+normal controls, pure attack and mixed preservation. Simplified the
+matched V21 calibration tuple interface. No scientific parameters or
+simulated scenarios changed. Independent `audit_v21` job reads the
+archived V21 score audit and prints score/threshold margins without
+refitting on TEST. The restarted V22 experiment is still prospective.

@@ -28,6 +28,24 @@ class FaultV22Tests(unittest.TestCase):
         role=np.array(["A","B","unknown","A","A"])
         out=V.profile_alert(z,c,t,role,dict(cu={"A":.2,"B":.4},tap={}))
         self.assertEqual(out.tolist(),["uncertain","normal","normal","attack","mixed"])
+    def test_calibrate_decide_full_path(self):
+        y=np.repeat(["normal","attack","fault","mixed"],[400,100,100,100])
+        p=np.array([[.05,.05]]*400+[[.95,.1]]*100+[[.1,.95]]*90+[[.05,.05]]*10+[[.95,.95]]*100)
+        n=len(y);c=np.zeros(n);t=np.zeros(n);j=np.zeros(n)
+        c[590:600]=t[590:600]=j[590:600]=.4
+        a=np.full(n,.1);a[(y=="attack")|(y=="mixed")]=.95
+        group=np.repeat([0,1,2,3],[400,100,100,100])
+        old=(p,np.zeros(n),np.zeros(n),np.zeros(n),a,group)
+        role=np.repeat("MME",n)
+        policy=V.calibrate([(old,c,t,j,role,y)],[(V.BASE_CAL[0],"standard")])
+        z=V.decide(old,c,t,j,role,policy)
+        self.assertEqual(set(z),set(V.NAMES))
+        self.assertTrue((z[V.NAMES[1]][590:600]=="normal").all())
+        self.assertTrue((z[V.NAMES[3]][590:600]=="uncertain").all())
+        self.assertTrue((z[V.NAMES[4]][590:600]=="fault").all())
+        self.assertTrue((z[V.NAMES[4]][y=="attack"]=="attack").all())
+        self.assertTrue((z[V.NAMES[4]][y=="mixed"]=="mixed").all())
+        for pred in z.values():self.assertFalse((pred[y=="normal"]!="normal").any())
     def test_fresh_seeds(self):
         a={V.seed_for(r,p) for r in V.RUNS for p in V.PHASES}
         b={V.Old.seed_for(r,p) for r in V.Old.RUNS for p in V.Old.PHASES}

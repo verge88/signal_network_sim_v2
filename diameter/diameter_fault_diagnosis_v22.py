@@ -148,14 +148,15 @@ def role_threshold(values,roles,mask,thresholds):
     return np.array([thresholds.get(str(k),1.) for k in roles])
 
 def profile_alert(z,c,t,roles,policy):
-    out=z.copy()
+    # Use a variable-width object array even for fixed-width string callers.
+    out=np.asarray(z,dtype=object).copy()
     cu=role_threshold(c,roles,z=="normal",policy["cu"])
     tap=role_threshold(t,roles,z=="normal",policy["tap"])
     out[(z=="normal")&((c>cu)|(t>tap))]="uncertain"
     return out
 
 def calibrate(items,domains):
-    previous=Old.calibrate([q[0] for q in items],domains)
+    previous=Old.calibrate([q[0]+(q[-1],) for q in items],domains)
     policy=dict(previous=previous,cu={},tap={},cause=.0,attack_max=.35)
     roles=sorted(set(str(k) for _,_,_,_,role,_ in items for k in np.unique(role)))
     for role in roles:
@@ -191,7 +192,9 @@ def decide(old,c,t,j,role,policy):
     assert np.all((alert==robust)|((robust=="normal")&(alert=="uncertain")))
     np.testing.assert_array_equal(pred=="normal",alert=="normal")
     assert np.all(pred[alert=="attack"]=="attack") and np.all(pred[alert=="mixed"]=="mixed")
-    return dict(zip(NAMES,(base,robust,matched,alert,pred)))
+    result=dict(zip(NAMES,(base,robust,matched,alert,pred)))
+    for value in result.values():assert set(np.unique(value)).issubset(P.OUTPUTS)
+    return result
 
 def audit_scores(run,held,phase,view,scores,y,unknown,policy):
     old,c,t,j,role=scores
@@ -235,8 +238,7 @@ def experiment(run,held,profile,out):
         dd=d.loc[d.interval.ge(P.WARMUP)].reset_index(drop=True)
         for t,z in H.views(d,MODES):
             cal.append((*score(dd,z),dd.cause.to_numpy()));domains.append((phase,t))
-    # Old V21 calibration expects the label vector appended to its score tuple.
-    policy=calibrate([(x[0]+(x[-1],),*x[1:]) for x in cal],domains)
+    policy=calibrate(cal,domains)
     calibration=[];audit=[]
     for item,(phase,t) in zip(cal,domains):
         old,c,tap_s,j,role,y=item;result=decide(old,c,tap_s,j,role,policy)

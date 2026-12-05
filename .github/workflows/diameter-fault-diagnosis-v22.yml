@@ -20,6 +20,39 @@ env:
   MKL_NUM_THREADS: "2"
   PYTHONUNBUFFERED: "1"
 jobs:
+  audit_v21:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pandas==2.2.3
+      - uses: actions/download-artifact@v4
+        with:
+          name: diameter-fault21-diagnosis-summary
+          path: archived_v21
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 47522457982
+      - name: Read archived V21 score audit without rerunning simulations
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import pandas as pd
+          files=list(Path("archived_v21").rglob("score_audit.csv"))
+          assert len(files)==1,files
+          x=pd.read_csv(files[0])
+          z=x[(x.held=="partial_interface_outage")&x.phase.str.startswith("test")].copy()
+          assert len(z)>0
+          z["q95_margin"]=z.q95-z.threshold
+          z["maximum_margin"]=z.maximum-z.threshold
+          cols=["available","threshold","median","q95","q995","maximum","exceed","q95_margin","maximum_margin"]
+          print("V21_ARCHIVED_PROFILE_AUDIT")
+          print(z.groupby(["phase","view","channel","truth"])[cols].mean().reset_index().to_string(index=False))
+          print("V21_BY_RUN")
+          print(z[z.truth.eq("unknown_pure")][["run","phase","view","channel",*cols]].to_string(index=False))
+          PY
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
