@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 networkx==3.4.2 scikit-learn==1.7.2 joblib==1.5.2
+      - run: python -m pip install numpy==2.2.6 pandas==2.3.3 networkx==3.4.2 scikit-learn==1.7.2 joblib==1.5.2 matplotlib==3.10.7
       - run: python -m sip.incident_study
       - uses: actions/upload-artifact@v4
         with:

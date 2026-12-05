@@ -2,6 +2,10 @@
 import json
 from pathlib import Path
 
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
@@ -195,10 +199,35 @@ def main():
         keys = [(p[side+"_seed"],p[side+"_episode"]) for p in selected for side in ("a","b")]
         rows = indexed.loc[keys] if keys else df.iloc[:0]
         pair_results[name] = dict(pairs=len(selected), matrix=confusion_matrix(rows.truth,rows.full,labels=CLASSES).tolist())
+    def ratio_ci(counts):
+        totals = np.asarray(counts, dtype=float)[draws].sum(axis=1)
+        return np.quantile(totals[:,0] / totals[:,1], [.025,.975]).tolist()
+
+    incident_counts = []
+    for seed in TEST:
+        group = ev[(ev.seed == seed) & (ev.label != "normal")]
+        incident_counts.append((group.detected.sum(), len(group)))
+    fa_ci = (np.array(ratio_ci(false_alarms)) * 86400 / 20).tolist()
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
+    for (duration,shape), group in delay.groupby(["duration","shape"]):
+        curve = group.groupby("ms").agg(prob=("detected","mean"), latency=("latency_s","median"))
+        label = f"{duration*20}s, {shape}"
+        axes[0].plot(curve.index, curve.prob, marker="o", label=label)
+        axes[1].plot(curve.index, curve.latency, marker="o", label=label)
+    axes[0].set_ylabel("Fraction of episodes detected")
+    axes[1].set_ylabel("Median detection time (s), detected only")
+    for ax in axes:
+        ax.set_xscale("log")
+        ax.set_xlabel("Peak added one-way link delay (ms)")
+        ax.grid(alpha=.25)
+    axes[0].legend(fontsize=8)
+    fig.savefig(OUT/"delay-response.png",dpi=180)
+    plt.close(fig)
     fa, exposure = np.sum(false_alarms,axis=0).tolist()
     report = dict(train_seeds=TRAIN_SEEDS,test_seeds=TEST,feature_sets=GROUPS,classes=CLASSES,
         matrices={k:confusion_matrix(df.truth,df[k],labels=CLASSES).tolist() for k in GROUPS},
         paired_recall_deltas=deltas, matched_pairs=pair_results,
+        incident_detection_ci=ratio_ci(incident_counts), false_alarm_rate_ci=fa_ci,
         incidents=stats(ev[ev.label!="normal"]),
         by_scenario={k:stats(g) for k,g in ev[ev.label!="normal"].groupby("scenario")},
         delay={str(k):stats(g) for k,g in delay.groupby("ms")},false_alarms=fa,
