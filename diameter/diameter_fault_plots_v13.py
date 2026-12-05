@@ -30,8 +30,9 @@ def main():
     manifests=[json.loads((q.root/f"diameter-fault13-{r}"/"manifest.json").read_text()) for r in range(1,11)]
     assert len({v["calibration_sha256"] for v in manifests})==1
     assert len({w["seed"] for v in manifests for w in v["worlds"]})==90
-    sensor=stats(data["sensor"],["phase","condition","sensor"],["available","mean_sample_count","diag_available"])
+    sensor=stats(data["sensor"],["phase","condition","sensor"],["available","mean_sample_count"])
     print("SENSOR\n",sensor.to_string(index=False),flush=True)
+    role_summary=stats(data["roles"],["model","condition","role"],["fpr","anomaly_recall"])
     keys=["model","condition"]
     summary=stats(m,keys,[k for k in m if k not in ("run",*keys)])
     p=stats(t,keys+["family","type"],["detected","correct","uncertain"])
@@ -60,9 +61,9 @@ def main():
     worst.to_csv(o/"per_run_worst.csv",index=False)
     print("PER RUN WORST\n",worst.to_string(index=False),flush=True)
     ws=stats(worst,["model"],[k for k in worst if k not in ("run","model")])
-    for n,z in dict(**data,summary=summary,per_type_summary=p,episode_summary=es,confusion_sum=cm,paired=d,worst=ws,sensor_summary=sensor).items():z.to_csv(o/(n+".csv"),index=False,encoding="utf-8-sig")
+    for n,z in dict(**data,summary=summary,per_type_summary=p,episode_summary=es,confusion_sum=cm,paired=d,worst=ws,sensor_summary=sensor,role_summary=role_summary).items():z.to_csv(o/(n+".csv"),index=False,encoding="utf-8-sig")
     with pd.ExcelWriter(o/"diameter_fault_diagnosis_v13.xlsx",engine="openpyxl") as wr:
-        for n,z in dict(summary=summary,per_type=p,episodes=es,confusion=cm,paired=d,worst=ws,calibration=cal,sensor=sensor,raw=m).items():z.to_excel(wr,sheet_name=n,index=False)
+        for n,z in dict(summary=summary,per_type=p,episodes=es,confusion=cm,paired=d,worst=ws,calibration=cal,sensor=sensor,roles=role_summary,raw=m).items():z.to_excel(wr,sheet_name=n,index=False)
     print("FAULT13_SUMMARY\n",summary.to_string(index=False),flush=True)
     print("PURE TYPES\n",p[p.family.str.startswith("pure_")].to_string(index=False),flush=True)
     print("EPISODES\n",es.to_string(index=False),flush=True)

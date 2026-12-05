@@ -4,9 +4,7 @@ on:
     branches: [improve/diameter-fault-diagnosis]
     paths:
       - 'diameter/diameter_fault_diagnosis_v13.py'
-      - 'diameter/diameter_fault_plots_v13.py'
       - 'tests/test_diameter_fault_diagnosis_v13.py'
-      - '.github/workflows/diameter-fault-diagnosis-v13.yml'
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,0 +1,34 @@
+name: Diameter v13 recover archived summary
+on:
+  push:
+    branches: [improve/diameter-fault-diagnosis]
+    paths:
+      - 'diameter/diameter_fault_plots_v13.py'
+      - '.github/workflows/diameter-fault-v13-recover.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  aggregate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 matplotlib==3.10.8 openpyxl==3.1.5 scipy==1.15.3
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: diameter-fault13-*
+          path: results
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 47508622519
+      - run: python -u diameter/diameter_fault_plots_v13.py --root results --out summary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault13-diagnosis-summary-recovered
+          path: summary/
+          retention-days: 90
