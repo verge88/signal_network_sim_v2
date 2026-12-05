@@ -102,7 +102,11 @@ class ExtraControl(G.AuditedConstant):
 
 def world(run,phase,profile,novel=None):
     assert (novel is None)==(phase not in TEST)
-    config=P.S.SimulationConfig(seed=seed_for(run,phase),duration_hours=P.HOURS)
+    return simulate_world(seed_for(run,phase),phase,profile,novel,run=run)
+
+
+def simulate_world(seed,phase,profile,novel=None,*,run=None):
+    config=P.S.SimulationConfig(seed=seed,duration_hours=P.HOURS)
     P.S.apply_external_calibration(config,str(profile))
     events,attacks,normals=schedule(config,novel)
     sim=R.MultiTapSimulator(config,events,attacks,normals)

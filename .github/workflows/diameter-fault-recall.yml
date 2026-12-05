@@ -1,0 +1,109 @@
+name: Diameter technical fault recall
+on:
+  push:
+    branches: [improve/diameter-fault-recall]
+    paths:
+      - 'diameter/diameter_fault_recall.py'
+      - 'diameter/diameter_fault_diagnosis_v27.py'
+      - '.github/workflows/diameter-fault-recall.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: diameter-fault-recall-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  PYTHONUNBUFFERED: "1"
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1 networkx==3.4.2 joblib
+      - run: python -m unittest discover -s tests -p 'test_diameter_fault_diagnosis*.py' -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: diameter-calibration-v27
+          path: calibration
+          github-token: ${{ github.token }}
+          run-id: 47535632386
+      - uses: actions/download-artifact@v4
+        with:
+          name: diameter-fault27-model-1
+          path: baseline
+          github-token: ${{ github.token }}
+          run-id: 47535632386
+      - run: |
+          echo '7cdbd05fb4e6a02d1751291e9ffd6d72dd5a8ebc114fd4555c7e15262319872a  calibration/calibration_profile.json' | sha256sum --check
+          python -u diameter/diameter_fault_recall.py fit --profile calibration/calibration_profile.json --baseline baseline/model.joblib --out trained
+          cp calibration/calibration_profile.json trained/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-recall-model
+          path: trained/
+          if-no-files-found: error
+          retention-days: 90
+  test:
+    needs: fit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        replicate: [1, 2, 3]
+        family: [service_activity_collapse, routing_misallocation, command_mix_shift, cu_integrity_fault, cu_loss_only]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1 networkx==3.4.2 joblib
+      - uses: actions/download-artifact@v4
+        with:
+          name: diameter-fault-recall-model
+          path: trained
+      - run: >-
+          python -u diameter/diameter_fault_recall.py test
+          --profile trained/calibration_profile.json --model trained/model.joblib
+          --replicate ${{ matrix.replicate }} --family ${{ matrix.family }} --out results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-recall-test-${{ matrix.family }}-${{ matrix.replicate }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 14
+  summarize:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy==2.2.6 pandas==2.2.3 scipy==1.15.3 scikit-learn==1.6.1 networkx==3.4.2 joblib
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: diameter-fault-recall-test-*
+          path: results
+      - run: python -u diameter/diameter_fault_recall.py summarize --root results --out summary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diameter-fault-recall-summary
+          path: summary/
+          if-no-files-found: error
+          retention-days: 90
