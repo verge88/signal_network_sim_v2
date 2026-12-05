@@ -679,6 +679,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--results-dir", type=Path,
                    default=Path("results_diameter_v1"))
     p.add_argument("--out-dir", type=Path, default=None)
+    p.add_argument("--fault-final-dir", type=Path, default=None,
+                   help="Generate the final fault diagnosis print figures from summary CSVs")
     p.add_argument("--recurrence-benchmark", type=Path,
                    help="Generate the cascade comparison from a benchmark JSON")
     p.add_argument("--external-benign", type=Path,
@@ -699,6 +701,11 @@ def main() -> None:
     results_dir = args.results_dir
     out_dir = args.out_dir or (results_dir / "publication_plots")
     out_dir.mkdir(parents=True, exist_ok=True)
+    if args.fault_final_dir:
+        from diameter_fault_final_plots import generate
+        target = args.out_dir or (args.fault_final_dir / 'publication_plots')
+        generate(args.fault_final_dir, target)
+        return
     if args.recurrence_benchmark:
         summary = load_json(args.recurrence_benchmark)
         generated = plot_recurrence_benchmark(summary, out_dir)
