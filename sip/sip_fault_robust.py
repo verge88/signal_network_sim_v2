@@ -192,7 +192,8 @@ class RobustSimulator(FaultAwareSimulator):
 
 
 def generate_robust(seed, regime="development", intervals=520,
-                    evidence=False, exclude_fault=None, mixed_pairs=None):
+                    evidence=False, exclude_fault=None, mixed_pairs=None,
+                    shift_override=None, capacity_override=None):
     """Known families plus held-out fault mechanisms, and benign stress.
 
     development: known fault families only, varied day-time and topology.
@@ -202,7 +203,8 @@ def generate_robust(seed, regime="development", intervals=520,
     if regime not in ("development", "development_all", "transfer", "unseen"):
         raise ValueError(regime)
     rng = np.random.default_rng(seed + 81000)
-    shift = regime in ("transfer", "unseen")
+    shift = (regime in ("transfer", "unseen") if shift_override is None
+             else bool(shift_override))
     cfg = SimulationConfig(seed=seed, duration_hours=np.nextafter(intervals * 20 / 3600, np.inf),
                            n_proxy=4 if shift else 3,
                            n_registrar=3 if shift else 2,
@@ -279,7 +281,8 @@ def generate_robust(seed, regime="development", intervals=520,
                                          intensity=float(rng.uniform(1, 10))))
     offset = int(rng.integers(0, 4320))
     sim = RobustSimulator(cfg, attacks, events, faults, offset=offset,
-                          capacity_scale=.22 if shift else .8, evidence=evidence)
+                          capacity_scale=(.22 if shift else .8) if capacity_override is None
+                          else capacity_override, evidence=evidence)
     sim.run()
     df = add_zone_deviation_features(sim.to_dataframe())
     df["regime"] = regime

@@ -217,3 +217,33 @@ without the guard is retained. Eight new independent test run seeds,
 The family exclusion folds still share the test cohort. These features
 do not establish intent, and indistinguishable causes remain unresolved
 in principle. The earlier guard is preserved for comparison.
+
+## Eighth-stage stable alarm budget and evidence-aware TICD
+
+Run 47507593070 completed all nine experiments. Temporal Guarded reached
+99.34% alarm recall, 1.83% normal FPR, 67.22% exact mixed recall and
+1.20% fault-only positive security decisions. One run had 6.70% FPR.
+The paired TICD Macro-F1 improvement was not significant on eight runs.
+This iteration adds causal local residuals relative to the preceding
+12 polls (minimum six valid, median/IQR with fixed floors) without any
+test-label or future-window access. Local baselines may be contaminated
+by persistent incidents; raw features remain in the model. The same
+validity masks are supplied to TICD and no-TICD comparators. TICD
+invariant weights are normalized over actually observed components;
+missing components use a finite scaling placeholder plus explicit
+validity indicators, not a normality assertion. Stale/unverified report
+features are masked. The new separately trained anomaly HGB and hard
+availability flags define the operational alarm; a positive cause head
+cannot bypass it. Unalarmed positive cause decisions are deferred for
+review, not made negative. The frozen alarm threshold is selected to
+satisfy 1% normal FPR in every validation run when feasible. Hard-alert
+floor infeasibility is reported. No guarantee under test shift.
+Training and validation deliberately include multiple capacities and
+both topologies; the test uses fresh seeds and disjoint mixed pairs,
+not wholly unseen topology. 8 train, 6 validation, 12 test simulations
+with fixed capacity schedules; eight family-exclusion folds. Compare
+pooled vs worst-run threshold, local features, old invariant handling,
+head-max vs independent binary detection, no guard and no TICD.
+Keep previous implementations intact. The binary gate may reduce
+cause recall, so report both alarm and diagnosis metrics and deferral.
+No external SIP testbed evidence is available.
