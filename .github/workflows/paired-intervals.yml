@@ -1,0 +1,30 @@
+name: Check paired confidence intervals
+on:
+  push:
+    branches: [study/paired-statistics-20261223]
+    paths: ['.github/workflows/paired-intervals.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  intervals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 45599697858
+          name: diameter-10-seed-full-results
+          path: report-45599697858
+      - name: Validate and show archived pairs for 45599697858
+        run: |
+          python - <<'PY'
+          import csv, pathlib
+          table=pathlib.Path('report-45599697858/paired_differences.csv')
+          with table.open(encoding='utf-8-sig') as f:
+              rows=list(csv.reader(f))
+          assert len(rows)>1 and all(len(r)==len(rows[0]) for r in rows)
+          for row in rows:
+              print('STAT',*row,sep='|')
+          PY
