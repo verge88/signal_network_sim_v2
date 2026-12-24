@@ -1,0 +1,59 @@
+name: Adaptive polling and reserve-aware routing
+on:
+  push:
+    branches: [study/adaptive-routing-20261225]
+    paths: ['.github/workflows/adaptive-control.yml','adaptive/**']
+permissions:
+  contents: read
+jobs:
+  simulate:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ["Diameter","SIP"]
+        shard: [0,1,2,3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.3.5 pandas==2.3.3
+      - run: PYTHONPATH=. python adaptive/series.py ${{ matrix.profile }} ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raw-${{ matrix.profile }}-${{ matrix.shard }}
+          path: out/*
+          if-no-files-found: error
+  validate:
+    needs: simulate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.3.5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: raw-*
+          merge-multiple: true
+          path: out
+      - run: |
+          for p in Diameter SIP; do
+            python adaptive/evaluate.py "$p"
+          done
+          sha256sum out/* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: adaptive-paired
+          path: |
+            out/
+            SHA256SUMS
+          if-no-files-found: error
