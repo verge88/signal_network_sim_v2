@@ -2,7 +2,7 @@ name: Paired survivability grid
 on:
   push:
     branches: [study/survivability-factorial-20261224]
-    paths: ['.github/workflows/survivability-grid.yml','study_grid/**']
+    paths: ['study_grid/series.py','study_grid/adapter.py']
 permissions:
   contents: read
 jobs:

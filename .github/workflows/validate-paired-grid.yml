@@ -1,0 +1,39 @@
+name: Verify paired grid and held-out predictions
+on:
+  push:
+    branches: [study/survivability-factorial-20261224]
+    paths: ['.github/workflows/validate-paired-grid.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.3.5
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51648293936
+          pattern: raw-*
+          merge-multiple: true
+          path: out
+      - run: |
+          for p in Diameter SIP; do
+            python study_grid/evaluate.py "$p"
+          done
+          sha256sum out/* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: survivability-paired
+          path: |
+            out/
+            SHA256SUMS
+          if-no-files-found: error
