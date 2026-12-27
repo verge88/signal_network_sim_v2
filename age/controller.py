@@ -221,6 +221,10 @@ class Control(Prior):
     """Use only the basic local polls, previous gross capacity and past arrivals to gate reports."""
     def __init__(self,mode,unit,seed,volume,caps):
         strategy,lag,loss,self.budget=mode
+        self.variant=strategy
+        self.flips=0
+        self.previous=None
+        strategy="online"
         self.strategy=strategy
         self.adaptive=strategy in ("online","uncapped")
         start=("hold" if lag==1 else "trend") if strategy=="fixed" else "base"
@@ -250,20 +254,23 @@ class Control(Prior):
         if want!=self.open:
             self.open=want
             self.action=None
+            self.previous=None
             self.valid.clear()
             self.pipe.clear()
             self.events.append([t,int(want),self.gross,n,prev,w0,w1,int(fall),int(costly)])
     def measure(self,t,free):
         self.ticks+=1
-        if self.adaptive:self.arm="auto" if self.open else "base"
+        if self.adaptive:self.arm=("auto" if self.variant=="online" else self.variant) if self.open else "base"
         super().measure(t,free)
         if self.open and len(self.valid)==2 and t-self.valid[-1][0]<=MAX_AGE:
+            self.flips+=int(self.previous is not None and self.previous!=self.arm)
+            self.previous=self.arm
             self.hold_ticks+=int(self.arm=="hold")
             self.trend_ticks+=int(self.arm=="trend")
     def summary(self,bits):
         d=super().summary(bits)
         assert self.hold_ticks+self.trend_ticks+self.stale==self.sent<=self.ticks
-        d.update(events=self.events,ticks=self.ticks,hold=self.hold_ticks,trend=self.trend_ticks)
+        d.update(flips=self.flips,events=self.events,ticks=self.ticks,hold=self.hold_ticks,trend=self.trend_ticks)
         return d
 
 def tests():
@@ -290,3 +297,12 @@ def tests():
     assert d.open
     for i in range(1,7):d.measure(10+i*STEP,[0]*4)
     assert d.trend_ticks==1
+
+    for mode in ("hold","trend","online"):
+        z=Control((mode,2,0,512),100,1,200,(300,80000))
+        z.active=True
+        z.review(5,.25,0,80000)
+        for k in range(1,9):
+            z.loss=100 if k==4 else 0
+            z.measure(5+k*STEP,[0]*4)
+        assert z.summary(0)["flips"]==(2 if mode=="online" else 0)
